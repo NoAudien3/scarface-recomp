@@ -1,17 +1,17 @@
-# Scarface: The World Is Yours on PS5
+# Scarface: The World Is Yours PS5 Port
 
-The original Xbox game, recompiled to run natively on a PS5 that can run homebrew. This is a fork of
-[efm-games/scarface-recomp](https://github.com/efm-games/scarface-recomp), which brought the game to Windows
+The original Xbox game, recompiled to run natively on a Jailbroken PS5. This is a fork of
+[efm-games/scarface-recomp](https://github.com/efm-games/scarface-recomp)
 ([its page](docs/PC-README.md)).
 
 > [!IMPORTANT]
 > There is no ready-made game to download here. A finished build contains the game's own code, so everyone makes theirs
-> from their own Xbox copy. Please do not share your build, your disc image or the texture pack.
+> from their own Xbox copy.
 
 ## What works
 
-- Runs on a PS5 Pro at up to 4K and 60 fps, with sound, controller and working saves
-- PlayStation button prompts, and a PS5 controller in the tutorial
+- Runs on a PS5 at up to 4K and 60 fps
+- PlayStation button prompts
 - Optional sharper textures, made from your own disc
 - Experimental: blood on wounded characters' clothes, which the Xbox version never drew
 
@@ -20,7 +20,7 @@ Tested on one PS5 Pro (firmware 14.40, ShadowMountPlus). Other consoles and setu
 ## What you need
 
 - A PS5 that already runs homebrew, with ShadowMountPlus and a way to copy files to it, such as FTP
-- Your own Xbox copy of the game as a disc image, called `scarface.iso` below
+- Your own Xbox copy of the game as a disc image, called `scarface.iso`
 - A 64-bit PC with Windows 10 or 11, or Linux, and plenty of free disk space
 
 ## Tutorial
