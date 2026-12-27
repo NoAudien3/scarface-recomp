@@ -2,7 +2,7 @@
 
 The original Xbox game, recompiled to run natively on a Jailbroken PS5. This is a fork of
 [efm-games/scarface-recomp](https://github.com/efm-games/scarface-recomp)
-([its page](docs/PC-README.md)).
+
 
 > [!IMPORTANT]
 > There is no ready-made game to download here. A finished build contains the game's own code, so everyone makes theirs
