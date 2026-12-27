@@ -24,6 +24,9 @@ Tested on one PS5 Pro (firmware 14.40, ShadowMountPlus). Other consoles and setu
 - A 64-bit PC with Windows 10 or 11, or Linux, and plenty of free disk space
 
 ## Tutorial
+Either download PPSA77381.rar and scroll it to /data/homebrew/ or build it yourself below
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV
 
 Every grey box is pasted into the Ubuntu window. On Linux, skip step 1.
 
