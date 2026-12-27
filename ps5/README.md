@@ -10,7 +10,12 @@ There are two builds:
 | `-t title` | a folder to install, started from the home screen | on the GPU, with a Vulkan driver linked in |
 | `-t ps5` (default) | an ELF for the console's ELF loader | on the CPU, far below full speed; for finding faults |
 
-**State:** both build and link. Neither has been run on a console yet, or built from the real game yet.
+**State:** the title runs the real game on a PS5 Pro at about 30 frames per second, with working saves. The payload has only
+been built.
+
+Wounded characters get blood on their clothes, as in the PlayStation 2 release: the Xbox game counts the wounds but never
+draws them (`src/game/blood.cpp`, `sdk/runtime/gpu/wounds.h`). Only the Vulkan renderer draws it. This has been tested on
+made up meshes, not in the game yet; lines with `blood:` in the log say what it found.
 
 ## Game files
 

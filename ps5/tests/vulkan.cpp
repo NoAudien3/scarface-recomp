@@ -18,6 +18,7 @@
 #include "gpu/shaders.h"
 #include "gpu/texture.h"
 #include "gpu/vertex.h"
+#include "gpu/wounds.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
 #include "reference_renderer.h"
@@ -646,6 +647,77 @@ int main(int argc, char** argv) {
         std::memcpy(&first, kBroken.data(), 4);
         Report("texture pack", near == 0xFF00FF00 && far == 0xFF0000FF);
         Report("texture pack, bad file", Near(kept & 0xFFFFFF, first & 0xFFFFFF, 1));
+    }
+    // blood over a skinned mesh in perspective: bone 0 is hurt in front, bone 1 half as much behind, bone 2 not at all
+    for (bool seen : {true, false}) {
+        const std::vector<uint8_t> red = [] {
+            std::vector<uint8_t> v(8 * 8 * 4);
+            for (size_t i = 0; i < v.size(); i += 4) v[i + 2] = 0xC0, v[i + 3] = 0xFF;
+            return v;
+        }();
+        Expect(seen ? "wounds" : "wounds, bones not seen", [&](Scene& c) {
+            struct Sv {
+                float p[3], bone, n[3], u, v;
+            };
+            std::vector<Sv> v;
+            // six strips: each bone facing the front (z < 0), then away; tilted, so depths differ all over
+            for (int i = 0; i < 6; i++) {
+                const float x0 = -1 + i / 3.0f, x1 = x0 + 1 / 3.0f, n = i % 2 ? 0.7f : -0.7f;
+                for (auto [x, y] : {std::pair{x0, 1.0f}, {x1, 1.0f}, {x1, -1.0f}, {x0, -1.0f}})
+                    v.push_back({{x, y, x * 0.37f + y * 0.21f}, float(i / 2), {0, 0.7f, n}, x * 3, y * 3});
+            }
+            c.Stream(v.data(), v.size() * sizeof(Sv), sizeof(Sv));
+            Asm a;
+            using A = Asm;
+            const A::Src no{1, 0};
+            auto bone = [&] { a.p[a.p.size() - 1] |= 2; };  // the constant is read through a0
+            a.Op(2, 0, A::In(2, 0), A::C(7), no, -1, 0, 5, 8);                               // mul r5.x, v2.x, c7
+            a.Op(13, 0, A::R(5, 0), no, no, -1, 0);                                          // mov a0.x, r5.x
+            for (uint32_t r = 0; r < 3; r++) a.Op(7, 0, A::In(0), A::C(100 + r), no, -1, 0, 6, 8u >> r), bone();
+            for (uint32_t r = 0; r < 3; r++) a.Op(5, 0, A::In(3), A::C(100 + r), no, -1, 0, 7, 8u >> r), bone();
+            a.Op(1, 0, A::C(8, 0xFF), no, no, -1, 0, 6, 1);                                  // mov r6.w, 1
+            for (uint32_t r = 0; r < 4; r++) a.Op(7, 0, A::R(6), A::C(r), no, -1, 0, 0, 8u >> r);
+            a.Op(1, 0, A::R(0), no, no, 0, 1);
+            a.Op(0, 3, no, no, A::R(0, 0xFF), -1, 0, 1, 15);
+            a.Op(2, 0, A::R(0), A::R(1), no, -1, 0, 2, 14);
+            a.Op(2, 0, A::R(2), A::C(4), no, -1, 0, 3, 14);
+            a.Op(3, 0, A::R(3), no, A::C(5), 0, 14);
+            a.Op(1, 0, A::C(8), no, no, 3, 15);                                              // mov oD0, c8
+            a.Op(1, 0, A::In(9), no, no, 9, 15);
+            auto vs = a.Done(kLvFvf);
+            vs->inputs = {};
+            vs->inputs[0] = {0, 0, 0x32}, vs->inputs[2] = {0, 12, 0x12}, vs->inputs[3] = {0, 16, 0x32}, vs->inputs[9] = {0, 28, 0x22};
+            c.s.vs = vs, c.s.vs_handle = 1;
+            Perspective(c.s, 0.3f);
+            float wp[16];
+            const auto &x = c.s.transforms[256], &y = c.s.transforms[3];
+            for (size_t i = 0; i < 4; i++)
+                for (size_t j = 0; j < 4; j++) wp[i * 4 + j] = x[i * 4] * y[j] + x[i * 4 + 1] * y[4 + j] + x[i * 4 + 2] * y[8 + j] + x[i * 4 + 3] * y[12 + j];
+            for (size_t r = 0; r < 4; r++)
+                for (size_t i = 0; i < 4; i++) c.s.vsc[r][i] = wp[i * 4 + r];
+            c.s.vsc[4] = {kW / 2.f, -(kH / 2.f), c.s.zscale, 0}, c.s.vsc[5] = {kW / 2.f, kH / 2.f, 0, 0};
+            c.s.vsc[7] = {3, 3, 3, 3}, c.s.vsc[8] = {1, 1, 1, 1};
+            for (size_t i = 0; i < 9; i++) c.s.vsc[100 + i][i % 3] = 1;
+            c.s.rs[kRsZEnable] = 1, c.Simple(kMZWriteEnable, 1);
+            c.s.tss[0][kTssColorOp] = c.s.tss[0][kTssAlphaOp] = 1;
+            c.draw(8, 0, 24, nullptr);
+            std::array<int16_t, 192> bone_of;
+            for (int i = 0; i < 192; i++) bone_of[size_t(i)] = int16_t(seen && i >= 100 && i < 109 ? (i - 100) / 3 : -1);
+            const Wounds w{Texture(6, 8, 8, 1, red), 1, {{1, 0}, {0, 0.5f}, {0, 0}}};
+            State before = c.s;
+            {
+                WoundPass pass(c.s, w, bone_of);
+                if (!pass.Drawn()) Report("wounds are drawn", false);
+                c.draw(8, 0, 24, nullptr);
+            }
+            Report("wounds leave the state", before.simple == c.s.simple && before.rs == c.s.rs && before.tss == c.s.tss &&
+                                                 before.textures == c.s.textures && before.vs == c.s.vs && before.ps == c.s.ps);
+            c.Simple(kMZWriteEnable, 0);
+            Report("no wounds without depth", !WoundPass(c.s, w, bone_of).Drawn());
+            c.Simple(kMZWriteEnable, 1);
+            Report("no wounds when unhurt", !WoundPass(c.s, {w.texture, 1, {{0, 0}, {0, 0}, {0, 0}}}, bone_of).Drawn());
+        }, {{84, 120, 0xFFC00000}, {112, 120, 0xFFFFFFFF}, {142, 120, 0xFFFFFFFF}, {174, 120, 0xFFE07F7F}, {204, 120, 0xFFFFFFFF},
+            {240, 120, 0xFFFFFFFF}, {84, 90, 0xFFC00000}, {86, 140, 0xFFC00000}, {176, 150, 0xFFE07F7F}});
     }
     Report("validation", vulkan::ValidationErrors() == 0, "%.0f errors", vulkan::ValidationErrors());
     std::printf(g_failed ? "%d checks failed\n" : "Vulkan renderer tests passed\n", g_failed);

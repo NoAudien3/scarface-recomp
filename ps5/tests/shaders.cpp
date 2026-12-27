@@ -63,7 +63,10 @@ int main(int argc, char** argv) {
         if (Rnd(2)) decode = 0;
         std::string vs;
         if (Rnd(2)) {
-            vs = VertexProgramHlsl(Program(), regs, decode);
+            VertexShader wounded;
+            wounded.program = Program();
+            for (auto& in : wounded.inputs) in = {int(Rnd(2)) - 1, 0, Rnd(2) ? 0x16u : 0x40u};
+            vs = VertexProgramHlsl(wounded.program, regs, decode, Rnd(4) ? nullptr : &wounded);
         } else {
             FixedKey f;
             f.light = rng() & 0xFF0F, f.types = rng();

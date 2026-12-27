@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""mkxbe.py <game.toml> <hooks.cpp> <out.xbe>: a test image with no game content.
+"""mkxbe.py <game.toml> <hooks folder> <out.xbe>: a test image with no game content.
 
 Every address the config or the hooks name holds a bare `ret`. The entry point switches three times to a second guest fiber, which
 counts its turns, and returns the count: 3 only when guest fibers keep both call chains intact.
 """
-import re, struct, sys
+import pathlib, re, struct, sys
 
 cfg = open(sys.argv[1]).read()
 BASE, HEAD, VA, END = 0x10000, 0x1000, 0x11000, 0x3B0000
@@ -19,7 +19,7 @@ lines = re.sub(r'#.*', '', cfg)
 for section, body in re.findall(r'^\[+(\w+)\]+\n(.*?)(?=^\[|\Z)', lines, re.M | re.S):
     for a in re.findall(r'=\s*(0x[0-9A-Fa-f]+)', body):
         if section in ('symbols', 'names', 'hook', 'function') and VA <= int(a, 0) < END: put(int(a, 0), b'\xc3')
-for a in re.findall(r'\bsub_([0-9A-F]{8})\b', open(sys.argv[2]).read()):
+for a in re.findall(r'\bsub_([0-9A-F]{8})\b', ''.join(p.read_text() for p in sorted(pathlib.Path(sys.argv[2]).glob('*.cpp')))):
     if VA <= int(a, 16) < END: put(int(a, 16), b'\xc3')
 
 SWITCH, FIBER, A, B, COUNT, TOP = 0x12000, 0x12100, 0x13000, 0x13100, 0x13200, 0x14F00

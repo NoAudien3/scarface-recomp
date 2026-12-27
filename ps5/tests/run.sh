@@ -5,7 +5,9 @@ R=$(dirname "$(dirname "$(dirname "$(realpath "$0")")")"); O=${1:-$R/out/tests};
 clang++ -std=c++20 -O1 -g -DXBE_TEST_HOST_PAGE=0x4000 -I"$R/sdk/runtime" -I"$R/src" "$R/ps5/tests/unit.cpp" \
     "$R/sdk/runtime/kernel/memory.cpp" "$R/sdk/runtime/core/log.cpp" -o "$O/unit"
 "$O/unit" 2> /dev/null
-python3 "$R/ps5/tests/mkxbe.py" "$R/config/game.toml" "$R/src/game/hooks.cpp" "$O/test.xbe"
+clang++ -std=c++20 -O1 -g -I"$R/sdk/runtime" "$R/ps5/tests/blood.cpp" "$R/sdk/runtime/kernel/memory.cpp" "$R/sdk/runtime/core/log.cpp" -o "$O/blood"
+"$O/blood" 2> /dev/null
+python3 "$R/ps5/tests/mkxbe.py" "$R/config/game.toml" "$R/src/game" "$O/test.xbe"
 "$R/ps5/build.sh" -t linux -g "$O/test.xbe" -o "$O/linux" > "$O/linux.log" 2>&1 || { tail -20 "$O/linux.log"; exit 1; }
 cp "$O/test.xbe" "$O/run/game/default.xbe"
 (cd "$O/run"; XBE_VERBOSE=1 timeout 3 "$O/linux/scarface" "$O/run/game" > boot.txt 2>&1) || true
@@ -25,7 +27,7 @@ clang++ $V -c "$R/ps5/tests/vulkan.cpp" -o "$W/test.o" &
 for j in $(jobs -p); do wait "$j"; done
 "$O/shaders" 200 "$O/spv"
 [ -z "$(command -v spirv-val)" ] || for f in "$O"/spv/*.spv; do spirv-val --target-env vulkan1.3 "$f"; done
-clang++ "$W"/*.o "$VO"/{ps5_spirv,ps5_vma,ps5_texturepack,gpu_shaders,gpu_texture,core_log,kernel_memory,harness_app_headless}.o $GLSL -ldl -lpthread -o "$O/vulkan_test"
+clang++ "$W"/*.o "$VO"/{ps5_spirv,ps5_vma,ps5_texturepack,gpu_shaders,gpu_wounds,gpu_texture,core_log,kernel_memory,harness_app_headless}.o $GLSL -ldl -lpthread -o "$O/vulkan_test"
 mkdir -p "$O/pictures"
 for scale in 1 2.25; do
     (cd "$O/run"; XBE_VK_OFFSCREEN=1 XBE_VK_DEBUG=2 XBE_RENDER_SCALE=$scale "$O/vulkan_test" "$O/pictures" > "vulkan$scale.txt" 2>&1) ||

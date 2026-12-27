@@ -1,4 +1,5 @@
 #include "gpu/shaders.h"
+#include "gpu/wounds.h"
 #include "gpu/vertex.h"
 
 #include <algorithm>
@@ -727,13 +728,56 @@ bool ReadsViewportOffset(const std::vector<uint32_t>& prog) {
     return false;
 }
 
-std::string VertexProgramHlsl(const std::vector<uint32_t>& prog, uint16_t regs, uint64_t decode) {
+namespace {
+
+constexpr uint32_t kMuxTemporary = 1, kMuxInput = 2;
+constexpr uint32_t kMacMov = 1, kMacMad = 4, kMacDp3 = 5;
+constexpr uint32_t kTypeColor = 0x40, kTypeNormPacked3 = 0x16;  // D3DVSDT
+
+// reads a constant through a0
+bool ReadsRelative(const Tok& k) {
+    return k.f(3, 1, 1) && (k.f(2, 26, 2) == kMuxConstant || k.f(2, 11, 2) == kMuxConstant || k.f(3, 28, 2) == kMuxConstant);
+}
+
+}  // namespace
+
+SkinProgram FindSkin(const VertexShader& vs) {
+    SkinProgram skin;
+    int from[16];  // the input a temporary was unpacked from
+    std::fill(from, from + 16, -1);
+    for (size_t n = 0; n + 4 <= vs.program.size(); n += 4) {
+        Tok k{&vs.program[n]};
+        const uint32_t mac = k.f(1, 21, 4), input = k.f(1, 9, 4);
+        auto source = [&](uint32_t mux, uint32_t reg) { return mux == kMuxInput ? int(input) : mux == kMuxTemporary ? from[reg] : -1; };
+        const int a = source(k.f(2, 26, 2), k.f(2, 28, 4)), b = source(k.f(2, 11, 2), k.f(2, 13, 4));
+        if (ReadsRelative(k)) {
+            const int reg = int(k.f(1, 13, 8));
+            skin.palette = skin.palette < 0 ? reg : std::min(skin.palette, reg);
+            // the position is turned by the bone too, but with its offset or with v0
+            if (mac == kMacDp3 && skin.normal < 0 && (a > 0 || b > 0)) skin.normal = a > 0 ? a : b;
+        }
+        if (mac && k.f(3, 24, 4)) from[k.f(3, 20, 4)] = mac >= kMacMov && mac <= kMacMad ? (a >= 0 ? a : b) : -1;
+        if (k.f(3, 0, 1)) break;
+    }
+    for (int r = 1; skin.normal < 0 && r < 16; r++)
+        if (vs.inputs[size_t(r)].stream >= 0 && vs.inputs[size_t(r)].type == kTypeNormPacked3) skin.normal = r;
+    return skin;
+}
+
+std::string VertexProgramHlsl(const std::vector<uint32_t>& prog, uint16_t regs, uint64_t decode, const VertexShader* wounds) {
     std::string s = Common();
+    if (wounds) {
+        const std::string vc = "float4 c[192];";
+        s.replace(s.find(vc), vc.size(), vc + " float4 wounds[192];");
+    }
     s += kVsHelpers;
     s += VsInputs(regs, decode);
     s += kVsPrologue;
+    if (wounds) s += "    int bone = -1;\n";
     for (size_t n = 0; n + 4 <= prog.size(); n += 4) {
         Tok k{&prog[n]};
+        // the first bone a program reads is the vertex's main one
+        if (wounds && ReadsRelative(k)) s += F("    if (bone < 0) bone = clamp(a0 + %u, 0, 191);\n", k.f(1, 13, 8));
         uint32_t mac = k.f(1, 21, 4), ilu = k.f(1, 25, 3);
         if (mac || ilu) {
             std::string a = Src(k, 0, regs), b = Src(k, 1, regs), c = Src(k, 2, regs);
@@ -764,6 +808,15 @@ std::string VertexProgramHlsl(const std::vector<uint32_t>& prog, uint16_t regs, 
             s += "    }\n";
         }
         if (k.f(3, 0, 1)) break;  // last instruction
+    }
+    if (wounds) {
+        const SkinProgram skin = FindSkin(*wounds);
+        s += "    float2 wound = bone < 0 ? (float2)0 : wounds[bone].xy;\n";
+        // a wound shows on the side it is on; without a normal to tell, on both
+        if (skin.normal > 0 && ((regs >> skin.normal) & 1))
+            s += F("    oD0.a = i.v%d.z < %s ? wound.x : wound.y;\n", skin.normal,
+                   wounds->inputs[size_t(skin.normal)].type == kTypeColor ? "0.5" : "0");
+        else s += "    oD0.a = max(wound.x, wound.y);\n";
     }
     s += kVsEpilogue;
     return s;

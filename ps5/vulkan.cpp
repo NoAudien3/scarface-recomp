@@ -880,6 +880,7 @@ void VulkanBackend::SavePipelineCache() {
 
 bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     g_reversed_depth = true;
+    g_draws_wounds = true;
     guest_w_ = width, guest_h_ = height;
     if (!CreateDevice() || !CreateLayouts() || !CreateFrames()) return false;
     if (!OpenDisplay()) {
@@ -1641,11 +1642,15 @@ VkSampler VulkanBackend::StageSampler(const State& s, int i, const StageTextures
 
 void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const Assembled& a, const StageTextures& stages,
                                     GuestExtent size) {
-    if (!vsc_.buffer || std::memcmp(last_vsc_.data(), s.vsc.data(), sizeof(s.vsc))) {
-        Alloc u = Upload(sizeof(s.vsc), 256);
+    // a wounded character's follow the constants
+    const bool wounds = sh.prog && !s.vs->wounds.empty();
+    if (wounds || !vsc_.buffer || std::memcmp(last_vsc_.data(), s.vsc.data(), sizeof(s.vsc))) {
+        const size_t extra = wounds ? s.vs->wounds.size() * sizeof(s.vs->wounds[0]) : 0;
+        Alloc u = Upload(sizeof(s.vsc) + extra, 256);
         std::memcpy(u.cpu, s.vsc.data(), sizeof(s.vsc));
+        if (wounds) std::memcpy(u.cpu + sizeof(s.vsc), s.vs->wounds.data(), extra);
         last_vsc_ = s.vsc;
-        vsc_ = {u.buf, u.off, sizeof(s.vsc)};
+        vsc_ = {u.buf, u.off, sizeof(s.vsc) + extra};
     }
     DrawConstants c{};
     const Target& t = rt_ ? *rt_ : *ds_;

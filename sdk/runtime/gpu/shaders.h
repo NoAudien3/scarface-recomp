@@ -43,7 +43,9 @@ PixelKey MakePixelKey(const State& s, const TexInfo tex[4]);
 
 // vertex program microcode to HLSL, regs is the bit mask of v registers the draw supplies
 // decode: VertexDecode per register, 4 bits each, for elements the input assembler hands over raw
-std::string VertexProgramHlsl(const std::vector<uint32_t>& program, uint16_t regs, uint64_t decode = 0);
+// wounds: WoundShader's copy, whose diffuse alpha is its bone's wound
+std::string VertexProgramHlsl(const std::vector<uint32_t>& program, uint16_t regs, uint64_t decode = 0,
+                              const VertexShader* wounds = nullptr);
 // the program reads c-37, the viewport offset that carries the XDK's half pixel screen space offset
 bool ReadsViewportOffset(const std::vector<uint32_t>& program);
 // fixed function vertex state a shader is built for
@@ -80,6 +82,7 @@ struct ShaderHooks {
     virtual std::string Output() const;
 };
 inline const ShaderHooks* g_shader_hooks = nullptr;
+inline bool g_draws_wounds = false;    // the renderer hands VertexShader::wounds to VertexProgramHlsl
 inline bool g_reversed_depth = false;  // the renderer stores depth reversed: shadow compares turn r with it
 
 // the constant buffer layout both stages share, register b1

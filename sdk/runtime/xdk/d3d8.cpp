@@ -18,6 +18,7 @@
 
 #include "app/app.h"
 #include "core/diag.h"
+#include "gpu/wounds.h"
 #include "gpu/backend.h"
 #include "gpu/history.h"
 #include "gpu/shaders.h"
@@ -154,6 +155,23 @@ void RecordDraw(uint32_t prim) {
     uint32_t packed = (t[gpu::kTssColorOp] & 0xFF) | (t[gpu::kTssColorArg0] & 0xFF) << 8 |
                       (t[gpu::kTssColorArg1] & 0xFF) << 16 | (t[gpu::kTssColorArg2] & 0xFF) << 24;
     gpu::RecordWrite(gpu::kWriteDraw, prim, packed, g_state.rs[gpu::kRsTextureFactor], 0);
+}
+
+// a hook's report of the skinned character being drawn (SetBone, SetWounds)
+int g_bone = -1;                         // whose matrix is being loaded
+std::array<int16_t, 192> g_bone_of = [] { std::array<int16_t, 192> a; a.fill(-1); return a; }();  // by constant register
+gpu::Wounds g_wounds;
+
+void MarkBone(uint32_t reg, uint32_t n) {
+    if (g_bone < 0) return;
+    for (uint32_t i = 0; i < n && reg + i < 192; i++) g_bone_of[reg + i] = int16_t(g_bone);
+}
+
+// the draw just made once more, with the blood
+void DrawWounds(uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
+    if (!g_wounds.texture || !g_backend || !gpu::g_draws_wounds) return;
+    gpu::WoundPass pass(g_state, g_wounds, g_bone_of);
+    if (pass.Drawn()) g_backend->Draw(g_state, prim, start, count, indices);
 }
 
 std::unordered_map<uint32_t, std::shared_ptr<gpu::VertexShader>> g_vs;
@@ -1006,24 +1024,28 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1Fast, 0) {
     uint32_t reg = a[0];
     if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
+    MarkBone(reg, 1);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1, 0) {
     uint32_t reg = a[0];
     if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
+    MarkBone(reg, 1);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant4, 0) {
     uint32_t reg = a[0], src = a[1];
     for (uint32_t i = 0; i < 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
+    MarkBone(reg, 4);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstantNotInlineFast, 1) {
     uint32_t reg = a[0], src = a[1], dwords = a[2];
     for (uint32_t i = 0; i < dwords / 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
+    MarkBone(reg, dwords / 4);
     return 0;
 }
 
@@ -1239,6 +1261,27 @@ HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
     return 0;
 }
 
+// a skinned character's bones and wounds, from a title's hooks
+namespace d3d {
+
+void ForgetBones() {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    g_bone_of.fill(-1);
+}
+
+void SetBone(int bone) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    Walk(Dev(kDevPush));  // constants pushed so far are the last bone's
+    g_bone = bone;
+}
+
+void SetWounds(const gpu::Wounds* wounds) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    g_wounds = wounds ? *wounds : gpu::Wounds{};
+}
+
+}  // namespace d3d
+
 // drawing
 
 HLE_STDCALL(D3DDevice_DrawVertices, 3) {
@@ -1247,6 +1290,7 @@ HLE_STDCALL(D3DDevice_DrawVertices, 3) {
     SyncDeferred();
     RecordDraw(a[0]);
     if (g_backend) g_backend->Draw(g_state, a[0], a[1], a[2], nullptr);
+    DrawWounds(a[0], a[1], a[2], nullptr);
     return 0;
 }
 
@@ -1257,6 +1301,7 @@ HLE_STDCALL(D3DDevice_DrawIndexedVertices, 3) {
     RecordDraw(a[0]);
     const uint8_t* indices = a[2] ? static_cast<const uint8_t*>(HostPtr(a[2])) : nullptr;
     if (g_backend) g_backend->Draw(g_state, a[0], 0, a[1], indices);
+    DrawWounds(a[0], 0, a[1], indices);
     return 0;
 }
 
@@ -1429,6 +1474,7 @@ bool ApplyConstant(uint32_t m, uint32_t v) {
     if (m < kConstantData || m >= kConstantDataEnd) return false;
     if (g_constant_register < kConstantRegisters) {
         std::memcpy(&g_state.vsc[g_constant_register][g_constant_component], &v, 4);
+        MarkBone(g_constant_register, 1);
     }
     if (++g_constant_component == 4) {
         g_constant_component = 0;

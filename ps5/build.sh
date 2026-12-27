@@ -19,7 +19,7 @@ MAIN=main
 # a title without the game, to try a console with: its image is made up
 if [ "$T" = check ]; then
     H=$(dirname "$(realpath "$0")"); T=title; MAIN=tests/check; OUT=${OUT:-$H/../out/check}; mkdir -p "$OUT"; GAME=$OUT/check.xbe
-    python3 "$H/tests/mkxbe.py" "$H/../config/game.toml" "$H/../src/game/hooks.cpp" "$GAME"
+    python3 "$H/tests/mkxbe.py" "$H/../config/game.toml" "$H/../src/game" "$GAME"
 fi
 [ -f "$GAME" ] || { sed -n 2,10p "$0"; exit 2; }
 R=$(dirname "$(dirname "$(realpath "$0")")"); GAME=$(realpath "$GAME"); CFG=$(realpath "${CFG:-$R/config/game.toml}")

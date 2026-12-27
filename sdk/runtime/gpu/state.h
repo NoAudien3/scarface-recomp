@@ -140,6 +140,9 @@ struct VertexShader {
     std::array<Input, 16> inputs{};
     std::array<uint32_t, 16> stream_stride{};  // bytes consumed per stream by the declaration
     std::vector<std::pair<uint32_t, std::array<float, 4>>> constants;  // D3DVSD_CONST tokens
+    // WoundShader's copy of a skinning program: how hurt the bone in each constant register is, in front and behind.
+    // Empty for any other shader
+    std::vector<std::array<float, 4>> wounds;
 };
 
 struct PixelShader {
