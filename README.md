@@ -148,7 +148,7 @@ Then do steps 4 to 6 again. The driver and the disc image stay as they are, and 
 - [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) by mihawk-99: the PS5's graphics driver
 - [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk): the tools that build for the PS5
 - [Scarface File Explorer](https://github.com/scarface-decomp/scarface-file-explorer): reads the disc for the texture pack
-- The port was written with AI assistance (Claude), and tested on a console by NoAudien3
+- The port made by NoAudien3
 
 *Scarface: The World Is Yours* is a trademark of its respective owners. This is a non-commercial fan project and is not
 affiliated with or endorsed by them.
