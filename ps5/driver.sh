@@ -9,6 +9,9 @@
 #   pipx install meson
 set -eo pipefail
 [ -n "$1" ] || { sed -n 2,9p "$0"; exit 2; }
+# version 18 throughout, also where a newer one is the default
+export PATH=/usr/lib/llvm-18/bin:$PATH LLVM_CONFIG=/usr/lib/llvm-18/bin/llvm-config
+[ -x "$LLVM_CONFIG" ] || { echo "clang and LLVM 18 are missing: see the list at the top of this script"; exit 2; }
 mkdir -p "$1"; cd "$1"
 get() {
     [ -d "$1/.git" ] || { git init -q "$1"; git -C "$1" remote add origin "https://github.com/mihawk-99/$1.git"; }
