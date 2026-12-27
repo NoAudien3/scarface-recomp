@@ -1,6 +1,8 @@
 // The port as an installed title, on the platform layer of the PS5 payload SDK fork that the Vulkan driver is built with
 #include "title.h"
 
+#include "crash.h"
+
 #include <pthread.h>
 
 #include <atomic>
@@ -46,6 +48,7 @@ std::vector<GuestThread*> g_threads;
 
 void* RunThread(void* p) {
     auto* t = static_cast<GuestThread*>(p);
+    crash::ThreadStack();
     t->fn(t->arg);
     t->ended.store(true);
     return nullptr;

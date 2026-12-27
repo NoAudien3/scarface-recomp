@@ -57,8 +57,8 @@ if [ -n "$PS5_VULKAN" ]; then
     for f in src/shm src/placement tests/host_kernel; do
         clang -std=gnu11 -O1 -g -w -I"$P/include" -I"$P/src" -I"$P/tests" -c "$P/$f.c" -o "$P/$(basename $f).o"
     done
-    clang++ -std=c++20 -O1 -g -DXBE_PS5_TITLE -I"$R/ps5" -I"$R/sdk/runtime" -I"$P/include" "$R/ps5/tests/title.cpp" \
-        "$R/ps5/title.cpp" "$R/sdk/runtime/kernel/memory.cpp" "$R/sdk/runtime/core/log.cpp" "$P"/*.o -lpthread -o "$O/title_test"
+    clang++ -std=c++20 -O1 -g -fno-omit-frame-pointer -DXBE_PS5_TITLE -I"$R/ps5" -I"$R/sdk/runtime" -I"$P/include" "$R/ps5/tests/title.cpp" \
+        "$R/ps5/title.cpp" "$R/ps5/crash.cpp" "$R/sdk/runtime/kernel/memory.cpp" "$R/sdk/runtime/core/log.cpp" "$P"/*.o -lpthread -o "$O/title_test"
     "$O/title_test" 2> /dev/null
     "$R/ps5/build.sh" -t title -g "$O/test.xbe" -o "$O/title" | tail -1
     "$R/ps5/build.sh" -t check -o "$O/check" | tail -1

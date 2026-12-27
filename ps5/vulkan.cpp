@@ -2100,9 +2100,9 @@ void VulkanBackend::Present(const Surface& front) {
     constexpr uint64_t kReportEvery = 300;
     if (presents_ % kReportEvery == 0) {
         auto now = std::chrono::steady_clock::now();
-        LOGR("vulkan: frame %llu, %.1f fps, %llu draws a frame, %zu pipelines, %zu textures", (unsigned long long)presents_,
+        LOGR("vulkan: frame %llu, %.1f fps, %llu draws a frame, %zu pipelines, %zu textures, %llu MB of the pack", (unsigned long long)presents_,
              kReportEvery / std::chrono::duration<double>(now - fps_t_).count(), (unsigned long long)(draws_ / kReportEvery),
-             psos_.size(), textures_.size());
+             psos_.size(), textures_.size(), (unsigned long long)(pack_bytes_ >> 20));
         fps_t_ = now;
         draws_ = 0;
         SavePipelineCache();

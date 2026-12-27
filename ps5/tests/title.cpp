@@ -1,13 +1,18 @@
 // title.cpp and the runtime's memory on the payload SDK fork's PC model of the console's memory calls
+#include "../crash.h"
 #include "../title.h"
 
 #include <sched.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <string>
 
+#include "cpu/x86_ops.h"
 #include "kernel/memory.h"
 
 static int g_failed = 0;
@@ -31,8 +36,47 @@ static void* Work(void* which) {
     return nullptr;
 }
 
+// a "recompiled" function that reads the guest's address 0x10, and one that calls it
+__attribute__((noinline)) X86_FUNC(sub_00012340) { ctx.eax = *reinterpret_cast<volatile uint32_t*>(base + 0x10); }
+__attribute__((noinline)) X86_FUNC(sub_00012300) { sub_00012340(ctx, base); ctx.eax++; }
+__attribute__((noinline)) X86_FUNC(sub_00012400) { ctx.eax = 0; }
+__attribute__((noinline)) static int Endless(int n) {
+    volatile char frame[0x800];
+    frame[0] = char(n);
+    return n ? Endless(n - 1) + frame[0] : 1;
+}
+static void* Fault(void* how) {
+    static X86Context ctx{};
+    if (how) sub_00012300(ctx, mem::Base());
+    else Endless(1 << 26);  // off the end of its stack
+    return nullptr;
+}
+static std::string Crash(size_t how) {
+    std::remove("crash.txt");
+    pid_t child = fork();
+    if (!child) {
+        static const X86FuncMapping funcs[] = {{0x12300, sub_00012300}, {0x12340, sub_00012340}, {0x12400, sub_00012400}, {0, nullptr}};
+        crash::Install("crash.txt", funcs);
+        title::StartThread(Fault, reinterpret_cast<void*>(how));
+        for (;;) usleep(100000);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    CHECK(WIFSIGNALED(status));  // it still ends the title
+    std::ifstream f("crash.txt");
+    std::string text{std::istreambuf_iterator<char>(f), {}};
+    std::remove("crash.txt");
+    return text;
+}
+
 int main() {
     CHECK(mem::Init());
+    // first, while there are no threads a fork would lose
+    const std::string null = Crash(1), deep = Crash(0);
+    CHECK(null.find("the game's address 00000010") != null.npos && null.find("in sub_00012340") != null.npos &&
+          null.find("from sub_00012300") != null.npos && null.find("end") != null.npos);
+    CHECK(deep.find("signal 11") != deep.npos && deep.find("end") != deep.npos);
+    if (g_failed) std::printf("%s--\n%s", null.c_str(), deep.c_str());
     uint8_t* b = mem::Base();
     // committed memory reads as zeros, also what an earlier use left there
     for (int round = 0; round < 3; round++) {

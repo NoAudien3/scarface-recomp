@@ -113,7 +113,7 @@ elif [ "$T" = title ]; then
     # frame pointers: the console's crash reports walk them
     BASE="$BASE -fno-omit-frame-pointer -ffunction-sections -fdata-sections"
     HOST="$HOST -fno-omit-frame-pointer -ffunction-sections -fdata-sections -DXBE_HOST_EXE_DIR -DXBE_PS5_TITLE -I$R/ps5"
-    SRC="$SRC $(ls "$R"/ps5/{"$MAIN",title,audio,pad}.cpp) $DRAW"
+    SRC="$SRC $(ls "$R"/ps5/{"$MAIN",title,crash,audio,pad}.cpp) $DRAW"
 else
     SRC="$SRC $(ls "$R"/sdk/harness/{main_test,null_audio,pad_script}.cpp) $DRAW"
     LIBS=-lpthread

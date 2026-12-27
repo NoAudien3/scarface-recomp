@@ -2,6 +2,7 @@
 // installed title also from its own folder
 //   /data/scarface/game/default.xbe with its data folders, or /data/scarface/game.iso
 //   /data/scarface/30fps, a file or folder with anything in it or nothing, keeps the title to the console's 30 fps
+//   /data/scarface/logs has a log for each start, and beside it a _crash.txt when that one ended in a fault
 //   /data/scarface/logs and /data/scarface/hdd (saves) are made here
 #include <unistd.h>
 
@@ -21,6 +22,8 @@
 #include <xmmintrin.h>
 #include "sce.h"
 #ifdef XBE_PS5_TITLE
+#include "cpu/x86_ops.h"
+#include "crash.h"
 #include "title.h"
 #endif
 
@@ -100,6 +103,7 @@ int main() {
     chdir(Home().string().c_str());
     logx::Init((Home() / "logs").string(), app::kGame.log);
 #ifdef XBE_PS5_TITLE
+    crash::Install(std::filesystem::path(logx::Path()).replace_extension().string() + "_crash.txt", X86FuncMappings);
     title::Share((Home() / "logs").string());
     title::Share((Home() / "hdd").string());
     // 60 fps unless there is a file or folder named 30fps beside the game
@@ -116,8 +120,11 @@ int main() {
     if (app::kGame.init) app::kGame.init();
     if (!kernel::Boot(std::move(xbe), IMAGE_XBE, (Home() / "game").string(), (Home() / "hdd").string()))
         return Fail("could not start. See the log in /data/scarface/logs");
-    for (;;) {
+    for (unsigned second = 1;; second++) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
+#ifdef XBE_PS5_TITLE
+        if (second % 10 == 0) crash::Memory();
+#endif
         logx::Flush();
     }
 }
