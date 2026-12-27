@@ -7,6 +7,9 @@ clang++ -std=c++20 -O1 -g -DXBE_TEST_HOST_PAGE=0x4000 -I"$R/sdk/runtime" -I"$R/s
 "$O/unit" 2> /dev/null
 clang++ -std=c++20 -O1 -g -I"$R/sdk/runtime" "$R/ps5/tests/blood.cpp" "$R/sdk/runtime/kernel/memory.cpp" "$R/sdk/runtime/core/log.cpp" -o "$O/blood"
 "$O/blood" 2> /dev/null
+clang++ -std=c++20 -O1 -g "$R/ps5/tests/words.cpp" -o "$O/words"
+"$O/words"
+python3 "$R/ps5/tests/speed.py"
 python3 "$R/ps5/tests/mkxbe.py" "$R/config/game.toml" "$R/src/game" "$O/test.xbe"
 "$R/ps5/build.sh" -t linux -g "$O/test.xbe" -o "$O/linux" > "$O/linux.log" 2>&1 || { tail -20 "$O/linux.log"; exit 1; }
 cp "$O/test.xbe" "$O/run/game/default.xbe"

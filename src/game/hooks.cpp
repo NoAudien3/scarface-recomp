@@ -1,11 +1,13 @@
 // Hooks for default.xbe. A strong definition replaces the recompiled function at that address.
 #include "app/app.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <initializer_list>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 
 #include "common/kbm.h"
 #include "cpu/x86_ops.h"
@@ -1253,6 +1255,51 @@ bool NeedsAsciiInteractPrefix(uint8_t* mem_base, uint32_t src) {
 
 }  // namespace
 
+#ifdef XBE_PS5_TITLE
+#include "../../ps5/words.h"
+
+namespace {
+
+// Text on its way to the screen: the console's own name in it. Lines are changed where they lie, once.
+void SayPs5Wide(uint8_t* mem_base, uint32_t wide, uint32_t capacity) {
+    constexpr uint32_t kLongestLine = 4096;
+    if (!mem_base || !wide || wide & 1) return;
+    uint32_t length = WideLength(mem_base, wide, std::min(capacity, kLongestLine));
+    if (length >= 4) words::SayPs5(&WideAt(mem_base, wide, 0), length);
+}
+void SayPs5Ascii(uint8_t* mem_base, uint32_t src) {
+    constexpr uint32_t kLongestLine = 4096;
+    if (!mem_base || !src) return;
+    uint32_t length = 0;
+    while (length < kLongestLine && mem::IsCommitted(src + length) && mem_base[src + length]) length++;
+    if (length >= 4 && length < kLongestLine && mem::IsCommitted(src + length)) words::SayPs5(mem_base + src, length);
+}
+
+// The button names of BUTTON_TEXT_ lines, kept in guest memory: a line can be longer than the game's own.
+uint32_t PlayStationName(uint8_t* mem_base, uint32_t token, uint32_t plain) {
+    static std::mutex lock;
+    static std::unordered_map<std::u16string, uint32_t> made;
+    constexpr uint32_t kLongestName = 64, kNames = 64;
+    if (!AsciiStartsWith(mem_base, token, "BUTTON_TEXT_")) return 0;
+    uint32_t length = WideLength(mem_base, plain, kLongestName);
+    if (!length) return 0;
+    std::u16string text;
+    for (uint32_t i = 0; i < length; i++) text += char16_t(WideAt(mem_base, plain, i));
+    std::u16string name = words::Button(text);
+    if (name.empty()) return 0;
+    std::lock_guard<std::mutex> l(lock);
+    auto it = made.find(name);
+    if (it != made.end()) return it->second;
+    uint32_t va = made.size() < kNames ? mem::AllocSystem(uint32_t(name.size() + 1) * 2) : 0;
+    if (!va) return 0;
+    for (uint32_t i = 0; i <= name.size(); i++) WideAt(mem_base, va, i) = i < name.size() ? name[i] : 0;
+    made.emplace(name, va);
+    return va;
+}
+
+}  // namespace
+#endif
+
 // Localized strings are expanded in two passes. The first pass resolves a string ID such as [LOOK_TUTORIAL_X] to a
 // UTF-16 sentence; this helper extracts each nested [TOKEN] from that sentence and calls the dispatcher directly.
 // Keeping the sentence available here is what lets sprint/start/pickup lines choose the right key label.
@@ -1355,6 +1402,10 @@ X86_FUNC(sub_0024D900) {
     // then replaces it only while key prompts are active.
     __imp__sub_0024D900(ctx, base);
     uint32_t plain = ctx.eax;
+#ifdef XBE_PS5_TITLE
+    if (token && mem_base && plain)
+        if (uint32_t name = PlayStationName(mem_base, token, plain)) ctx.eax = plain = name;
+#endif
 
     if (UseKeyPrompts() && token && mem_base && plain) {
         KeyPrompt* forced = OverrideForToken(mem_base, g_source_line, token);
@@ -1393,6 +1444,9 @@ X86_FUNC(sub_0024DF70) {
     g_expanded_wide = 0;
     g_expanded_plain = 0;
     if (!mem_base || !wide || !capacity) return;
+#ifdef XBE_PS5_TITLE
+    SayPs5Wide(mem_base, wide, capacity);
+#endif
     if (key_prompts) {
         if (NeedsExpandedPrefix(mem_base, src, wide, capacity)) {
             g_expanded_plain = CopyWideVariant(mem_base, wide);
@@ -1421,6 +1475,9 @@ X86_FUNC(sub_002492A0) {
     bool key_prompts = UseKeyPrompts();
     uint32_t plain = 0;
     uint32_t labeled = 0;
+#ifdef XBE_PS5_TITLE
+    SayPs5Wide(mem_base, wide, 0xFFFFFFFFu);
+#endif
 
     if (mem_base && wide) {
         plain = PlainVariantForIncoming(mem_base, wide);
@@ -1485,6 +1542,9 @@ X86_FUNC(sub_00249300) {
     bool key_prompts = UseKeyPrompts();
     uint32_t plain = 0;
     uint32_t labeled = 0;
+#ifdef XBE_PS5_TITLE
+    SayPs5Ascii(mem_base, src);
+#endif
 
     if (mem_base && src) {
         uint32_t units = InjectedPrefixLengthAscii(mem_base, src);

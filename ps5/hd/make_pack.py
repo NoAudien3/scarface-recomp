@@ -34,7 +34,7 @@ XBOX_MARK, PARTITIONS = b"MICROSOFT*XBOX*MEDIA", (0, 0x18300000, 0x0FD90000, 0x0
 KNOWN = {0xe22ce6b0a773a3e7: "cross", 0xef5d3ac3a2813e63: "cross", 0x0d967a1d1c291077: "circle", 0xe8f14553424c85f6: "circle",
          0xacf5eb7e815d9a43: "square", 0x53fab62a25c59d2d: "square", 0x8a1d640478d14d3d: "triangle",
          0xe55b7efd18d9fa2b: "triangle", 0xa751c7df49c9e91a: "options", 0xc76133703868d0e0: "options",
-         0x6a935ef58534aa9c: "R2", 0xc61ef1e2a4605f16: "L2", 0x5e41bde99c04d051: None, 0x322677a36bb6d2e3: None}
+         0x6a935ef58534aa9c: "pad R2", 0xc61ef1e2a4605f16: "pad L2", 0x5e41bde99c04d051: "pad RS", 0x322677a36bb6d2e3: "pad icon"}
 FONT = 0x22000  # a font's chunk in a .p3d file
 
 # ---- names: gpu::Hash in sdk/runtime/gpu/shaders.cpp and texturedumper::Key
@@ -229,13 +229,16 @@ def write_dds(path, im):
 
 # ---- buttons
 
-INK, FACE, RIM = (24, 26, 32, 255), (238, 240, 244, 255), (120, 126, 138, 255)
-SHAPES = {"cross": (122, 160, 230, 255), "circle": (240, 104, 104, 255), "square": (226, 140, 204, 255), "triangle": (72, 206, 170, 255)}
+INK, FACE, RIM = (16, 17, 20, 255), (242, 243, 246, 255), (92, 96, 106, 255)
+SHAPES = {"cross": (128, 176, 232, 255), "circle": (236, 92, 84, 255), "square": (232, 142, 196, 255), "triangle": (74, 200, 150, 255)}
 # The game's names are the PS2's. Its R1 is the Xbox's right trigger, which the port has on R2, and so on
 BUTTONS = {"ex": "cross", "x": "cross", "cross": "cross", "circle": "circle", "square": "square", "trangle": "triangle",
-           "triangle": "triangle", "start": "options", "select": "pad", "back": "pad", "r1": "R2", "l1": "L2", "r2": "R1",
+           "triangle": "triangle", "start": "options", "select": "select", "back": "select", "r1": "R2", "l1": "L2", "r2": "R1",
            "l2": "L1", "r3": "R3", "l3": "L3"}
-TUTORIAL = {"tutorial_analog_controller_r1": "R2", "tutorial_analog_controller_l1": "L2"}
+# drawings of the whole controller, with an arrow to one part of it
+TUTORIAL = {"tutorial_analog_controller": "pad", "tutorial_analog_controller_r1": "pad R2", "tutorial_analog_controller_l1": "pad L2",
+            "tutorial_analog_controller_r2": "pad R1", "tutorial_analog_controller_l2": "pad L1", "tutorial_analog_controller_r": "pad RS",
+            "tutorial_analog_controller_l": "pad LS", "pause_menu_icons_controller": "pad icon"}
 
 
 def button_for(name):
@@ -246,46 +249,108 @@ def button_for(name):
     return BUTTONS.get(m.group(1).strip("_")) if m else None
 
 
+def curve(points, steps=12):
+    """a smooth closed line through the points"""
+    out, n = [], len(points)
+    for i in range(n):
+        a, b, c, d = (np.array(points[(i + k) % n], float) for k in (-1, 0, 1, 2))
+        for t in np.arange(steps) / steps:
+            out.append(tuple(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)))
+    return out
+
+
+def draw_pad(mark, n, colour=(232, 238, 232, 255)):
+    """the PS5's controller in lines, with a red arrow to one part"""
+    im = Image.new("RGBA", (n, n), (*colour[:3], 0))
+    d, u, icon = ImageDraw.Draw(im), n / 100, mark == "icon"
+    line, red = round((3.4 if icon else 1.3) * u), (226, 44, 36, 255)
+
+    def path(points, **k):
+        points = [(x * u, y * u) for x, y in points]
+        if "fill" in k:
+            d.polygon(points, fill=k["fill"])
+        d.line(points + points[:2], fill=k.get("ink", colour), width=line, joint="curve")
+
+    def mirrored(points):
+        return [(100 - x, y) for x, y in points]
+
+    def ring(x, y, r, fill=None, ink=colour):
+        d.ellipse([(x - r) * u, (y - r) * u, (x + r) * u, (y + r) * u], outline=ink, width=line, fill=fill)
+    trigger = curve([(15.5, 26), (17, 20.5), (23.5, 18), (30.5, 20), (32, 25)])
+    bumper = curve([(16, 31), (18, 28), (25, 26.5), (31, 27), (32, 29.5), (24, 30)])
+    for side, turn in (("L", lambda p: p), ("R", mirrored)):
+        for part, shape in ((side + "2", trigger), (side + "1", bumper)):
+            on = {"fill": red, "ink": red} if mark == part else {}
+            path(turn(shape), **on)
+    half = [(50, 31.5), (36, 31), (23, 30.5), (14, 35), (8.5, 48), (4.5, 64), (4, 79), (9, 87), (16, 85), (22, 76), (28, 69), (39, 67.5)]
+    path(curve(half + [(50, 67.5)] + mirrored(half[1:])[::-1]))
+    path([(34, 32), (66, 32), (63.5, 47.5), (36.5, 47.5)])  # the touch pad
+    if icon:
+        for x in (38, 62):
+            ring(x, 58, 5, fill=colour)
+        for x in (21, 79):
+            ring(x, 46, 5, fill=colour)
+        return im
+    for a, b in ((0, -1), (1, 0), (0, 1), (-1, 0)):  # the d-pad's four keys, each a little house
+        path([(21.5 + a * 2 , 45 + b * 2), *[(21.5 + a * k - b * w, 45 + b * k + a * w) for k, w in ((3.6, 1.9), (7, 1.9), (7, -1.9), (3.6, -1.9))]])
+        ring(78.5 + a * 5.4, 45 + b * 5.4, 2.8)
+    for x, part in ((36, "LS"), (64, "RS")):
+        on = mark == part
+        ring(x, 58.5, 6.6, ink=red if on else colour)
+        ring(x, 58.5, 4.2, fill=red if on else None, ink=red if on else colour)
+    for x in (30.5, 69.5):
+        d.line([x * u, 34 * u, x * u, 38 * u], fill=colour, width=line)
+    ring(50, 57, 1.8)
+    tips = {"L2": (24, 16.5, 1), "R2": (76, 16.5, 1), "L1": (24, 16.5, 1), "R1": (76, 16.5, 1), "LS": (36, 67.5, -1), "RS": (64, 67.5, -1)}
+    if mark in tips:
+        x, y, way = tips[mark]
+        d.polygon([(x * u, y * u), ((x - 4.5) * u, (y - 5.5 * way) * u), ((x + 4.5) * u, (y - 5.5 * way) * u)], fill=red)
+        d.rectangle([(x - 1.7) * u, min(y - 12.5 * way, y - 5 * way) * u, (x + 1.7) * u, max(y - 12.5 * way, y - 5 * way) * u], fill=red)
+    return im
+
+
 def draw_button(kind, n=512):
-    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    """the PlayStation 2's buttons, as they look on its controller"""
+    if kind.startswith("pad"):
+        return draw_pad(kind[4:], n)
+    im = Image.new("RGBA", (n, n), (*INK[:3], 0))
     d = ImageDraw.Draw(im)
     u = n / 100
 
     def box(x0, y0, x1, y1):
         return [x0 * u, y0 * u, x1 * u, y1 * u]
     if kind in SHAPES:
-        c, w = SHAPES[kind], round(9 * u)
-        d.ellipse(box(1, 1, 99, 99), fill=INK, outline=RIM, width=round(4 * u))
+        c, w = SHAPES[kind], round(8 * u)
+        d.ellipse(box(1, 1, 99, 99), fill=RIM)
+        d.ellipse(box(4, 4, 96, 97), fill=(44, 46, 52, 255))
+        d.ellipse(box(6, 8, 94, 96), fill=INK)
         if kind == "circle":
-            d.ellipse(box(25, 25, 75, 75), outline=c, width=w)
-        elif kind == "square":
-            d.rectangle(box(28, 28, 72, 72), outline=c, width=w)
+            d.ellipse(box(24, 24, 76, 76), outline=c, width=w)
         else:
-            lines = [((29, 29), (71, 71)), ((71, 29), (29, 71))] if kind == "cross" else \
-                [((50, 21), (76, 66)), ((76, 66), (24, 66)), ((24, 66), (50, 21))]
+            lines = {"cross": [((28, 28), (72, 72)), ((72, 28), (28, 72))],
+                     "square": [((29, 29), (71, 29)), ((71, 29), (71, 71)), ((71, 71), (29, 71)), ((29, 71), (29, 29))],
+                     "triangle": [((50, 20), (77, 66)), ((77, 66), (23, 66)), ((23, 66), (50, 20))]}[kind]
             for a, b in lines:
                 d.line([a[0] * u, a[1] * u, b[0] * u, b[1] * u], fill=c, width=w)
                 for x, y in (a, b):
-                    d.ellipse(box(x - 4.5, y - 4.5, x + 4.5, y + 4.5), fill=c)
+                    d.ellipse(box(x - 4, y - 4, x + 4, y + 4), fill=c)
         return im
-    if kind == "pad":  # the touch pad
-        d.rounded_rectangle(box(2, 22, 98, 78), radius=12 * u, fill=FACE, outline=RIM, width=round(4 * u))
-        d.line([20 * u, 66 * u, 80 * u, 66 * u], fill=RIM, width=round(4 * u))
-        return im
-    if kind == "options":
-        d.rounded_rectangle(box(30, 4, 70, 96), radius=20 * u, fill=FACE, outline=RIM, width=round(4 * u))
-        for y in (34, 50, 66):
-            d.line([39 * u, y * u, 61 * u, y * u], fill=INK, width=round(6 * u))
+    if kind in ("select", "options"):  # SELECT is a bar and START an arrow head, with their names over them
+        d.text((50 * u, 24 * u), "SELECT" if kind == "select" else "START", font=ImageFont.load_default(25 * u), fill=FACE, anchor="mm",
+               stroke_width=round(2.5 * u), stroke_fill=INK)
+        if kind == "select":
+            d.rounded_rectangle(box(12, 46, 88, 84), radius=6 * u, fill=INK, outline=RIM, width=round(5 * u))
+        else:
+            for grow, colour in ((0, RIM), (6, INK)):
+                d.polygon([(x * u, y * u) for x, y in ((18 + grow, 42 + grow * 1.5), (88 - grow * 2, 69), (18 + grow, 96 - grow * 1.5))], fill=colour)
         return im
     if kind[1] == "3":
-        d.ellipse(box(1, 1, 99, 99), fill=FACE, outline=RIM, width=round(6 * u))
-    elif kind[1] == "2":  # a trigger: round on top
-        for inset, colour in ((0, RIM), (4, FACE)):
-            d.rounded_rectangle(box(6 + inset, 4 + inset, 94 - inset, 80), radius=(34 - inset) * u, fill=colour)
-            d.rounded_rectangle(box(6 + inset, 50, 94 - inset, 96 - inset), radius=(10 - inset) * u, fill=colour)
+        d.ellipse(box(1, 1, 99, 99), fill=INK, outline=RIM, width=round(6 * u))
+    elif kind[1] == "2":  # the lower pair, deeper than the upper
+        d.rounded_rectangle(box(3, 8, 97, 92), radius=16 * u, fill=INK, outline=RIM, width=round(5 * u))
     else:
-        d.rounded_rectangle(box(2, 20, 98, 80), radius=18 * u, fill=FACE, outline=RIM, width=round(4 * u))
-    d.text((50 * u, 51 * u), kind, font=ImageFont.load_default(46 * u), fill=INK, anchor="mm", stroke_width=round(1.5 * u), stroke_fill=INK)
+        d.rounded_rectangle(box(2, 20, 98, 80), radius=14 * u, fill=INK, outline=RIM, width=round(5 * u))
+    d.text((50 * u, 51 * u), kind, font=ImageFont.load_default(46 * u), fill=FACE, anchor="mm", stroke_width=round(1.5 * u), stroke_fill=FACE)
     return im
 
 
@@ -315,14 +380,22 @@ def turned(im):
     return im.transpose(Image.FLIP_TOP_BOTTOM)
 
 
+def seen_colour(im):
+    a = np.asarray(im, float)
+    weight = a[..., 3:] / max(a[..., 3].sum(), 1)
+    return (*(int(v) for v in (a[..., :3] * weight).sum(axis=(0, 1))), 255)
+
+
 def make_button(old, kind, down=True):
     """the new art where the old one was: the same middle, no bigger than it. The disc's pictures begin with their
     bottom row (down), so the new one has to as well"""
-    scale = max(1, min(8, 256 // max(old.size)))
+    pad = kind.startswith("pad")
+    scale = max(1, min(8, (512 if pad else 256) // max(old.size)))
     w, h = old.width * scale, old.height * scale
     seen = old.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() or (0, 0, *old.size)
     side = max(seen[2] - seen[0], seen[3] - seen[1]) * scale
-    art = draw_button(kind, side * 4).resize((side, side), Image.LANCZOS)
+    art = draw_pad("icon", side * 4, seen_colour(old)) if kind == "pad icon" else draw_button(kind, side * (2 if pad else 4))
+    art = art.resize((side, side), Image.LANCZOS)
     if down:
         art = turned(art)
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hd_pack.py [out folder]: ps5/hd/make_pack.py on a made-up disc of made-up textures, without its upscaler"""
-import io, struct, sys
+import io, shutil, struct, sys
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hd"))
 import make_pack as M
 
 out = Path(sys.argv[1] if len(sys.argv) > 1 else "out/tests/pack")
+shutil.rmtree(out / "textures", ignore_errors=True)
 out.mkdir(parents=True, exist_ok=True)
 # keys and swizzling against values gpu::Hash and DecodeLevel gave
 noise = lambda n: bytes((i * i * 7 + i * 13 >> 3) & 255 for i in range(n))
@@ -71,6 +72,7 @@ buttons = [(n, 32, 32, dds(art(32, 32, i, True), "DXT3")) for i, n in enumerate(
 # a prompt font: a letter page, copies of two buttons (one stored the other way up) and an icon nobody knows
 face = lambda kind: M.turned(M.draw_button(kind, 128)).resize((32, 32), Image.LANCZOS)
 faces = [(n, 32, 32, dds(face(k), "DXT3")) for n, k in (("Ps2_x.tga", "cross"), ("Ps2_triangle.tga", "triangle"), ("Ps2_l1.png", "L2"))]
+faces.append(("tutorial_analog_controller_R.tga", 128, 128, dds(M.turned(M.draw_button("pad RS", 256)).resize((128, 128), Image.LANCZOS), "DXT3")))
 font = [("page_0", 128, 64, dds(art(128, 64, 50, True), "DXT3")), ("page_1", 32, 32, dds(face("triangle"), "DXT5")),
         ("page_2", 32, 32, dds(M.turned(face("triangle")), "DXT5")), ("page_3", 32, 32, dds(art(32, 32, 77, True).rotate(90), "DXT5"))]
 wall, leaf, sign = art(64, 64, 20), art(64, 32, 30, True), art(128, 64, 40)
@@ -92,7 +94,7 @@ with open(out / "whole.iso", "wb") as f:
 assert M.read_disc(out / "whole.iso", ga, media)[0].keys() == found.keys(), "a whole disc dump reads the same"
 (out / "whole.iso").unlink()
 by_name = {v[0]: k for k, v in found.items()}
-assert len(found) == 24, len(found)  # the uncompressed one both with and without alpha
+assert len(found) == 25, len(found)  # the uncompressed one both with and without alpha
 assert {found[k][0] for k in fonts} == {"page_1", "page_2", "page_3"}
 M.KNOWN = {by_name["Ps2_ex.tga"]: "cross"}
 real = M.upscale
@@ -113,13 +115,13 @@ stale.write_bytes(b"old")
 sys.argv = ["make_pack.py", str(out / "game.iso"), "--pictures", str(mod), "--out", str(out / "textures")]
 M.main()
 pack = {int(p.stem.split("_")[1], 16): p for p in (out / "textures").rglob("*.dds")}
-assert len(pack) == 24 and not stale.exists(), len(pack)
+assert len(pack) == 25 and not stale.exists(), len(pack)
 # buttons are drawn in the order the old art was stored in: this disc's begin with the bottom row, page_2 does not
-for name, want in (("Ps2_triangle.tga", True), ("page_1", True), ("page_2", False), ("Ps2_l1.png", True)):
+for name, want in (("Ps2_triangle.tga", True), ("page_1", True), ("page_2", False), ("Ps2_l1.png", True), ("tutorial_analog_controller_R.tga", True)):
     p = pack[by_name[name]]
     assert p.parent.name == "buttons", (name, p)
     got = Image.open(p).convert("RGBA")
-    kind = "L2" if "l1" in name else "triangle"
+    kind = "pad RS" if "tutorial" in name else "L2" if "l1" in name else "triangle"
     fresh = M.draw_button(kind, 512).resize(got.size, Image.LANCZOS)
     down, up = M.closeness(got, M.turned(fresh)), M.closeness(got, fresh)
     print(f"  {name}: {'bottom' if down < up else 'top'} row first, {min(down, up):.1f} against {max(down, up):.1f}")

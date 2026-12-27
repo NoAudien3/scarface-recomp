@@ -81,10 +81,12 @@ fi
 SHA=$(sha1sum "$XBE" | cut -d' ' -f1)
 
 GEN=$OUT/generated/game
-STAMP=$(cat "$XBE" "$CFG" "$D/xbe_recomp" | sha1sum)
+CODE=$XBE
+if [ "$T" = title ]; then CODE=$OUT/code.xbe; python3 "$R/ps5/speed.py" "$XBE" "$CODE" "$OUT/speed_info.txt"; fi
+STAMP=$(cat "$CODE" "$CFG" "$D/xbe_recomp" | sha1sum)
 if [ "$(cat "$GEN/stamp" 2>/dev/null)" != "$STAMP" ]; then
     echo "recompiling default.xbe ($SHA)"
-    rm -rf "$GEN"; "$D/xbe_recomp" "$CFG" "$XBE" "$GEN" --xdk "$R/sdk/xdk"
+    rm -rf "$GEN"; "$D/xbe_recomp" "$CFG" "$CODE" "$GEN" --xdk "$R/sdk/xdk"
     echo "$STAMP" > "$GEN/stamp"
 fi
 echo "extern const char kImageSha1[]; const char kImageSha1[] = \"$SHA\";" > "$GEN/sha.cpp"

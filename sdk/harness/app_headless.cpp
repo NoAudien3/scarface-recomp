@@ -1,5 +1,4 @@
 // the host side without a window: settings at their defaults, the run folder as the exe folder
-#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -50,15 +49,17 @@ std::recursive_mutex& UiLock() {
     return m;
 }
 
-// The display paces the 60 fps mode. This only keeps the game, whose animations run too fast above it, near 60 where
-// nothing does; its period is a little short of a frame's, so that the two clocks never wait for each other.
+// The display paces the 60 fps mode. This only keeps frames from coming early, as the game's animations count any frame
+// as 16 ms at least and so gain time on a shorter one. The least is a little under the display's 16.68 ms, so that a late
+// wake-up here does not miss a picture there.
 void Pace() {
     using clock = std::chrono::steady_clock;
-    constexpr auto kPeriod = std::chrono::milliseconds(16);
-    static clock::time_point next = clock::now();
+    constexpr auto kLeast = std::chrono::microseconds(16400), kSpin = std::chrono::microseconds(1000);
+    static clock::time_point last = clock::now();
     if (!Get().experimental_60fps) return;
-    next = std::max(next + kPeriod, clock::now());
-    std::this_thread::sleep_until(next);
+    std::this_thread::sleep_until(last + kLeast - kSpin);
+    while (clock::now() < last + kLeast) std::this_thread::yield();
+    last = clock::now();
 }
 
 }  // namespace app
