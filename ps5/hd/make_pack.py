@@ -28,6 +28,7 @@ ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/real
 ESRGAN_SHA = {"windows": "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d",
               "ubuntu": "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"}
 SCALE, PAD, BATCH = 4, 8, 60
+XBOX_MARK, PARTITIONS = b"MICROSOFT*XBOX*MEDIA", (0, 0x18300000, 0x0FD90000, 0x02080000)
 # the prompts whose keys the project has already recorded: they show the keys made here are the renderer's
 KNOWN = {0xe22ce6b0a773a3e7, 0xef5d3ac3a2813e63, 0x0d967a1d1c291077, 0xe8f14553424c85f6, 0xacf5eb7e815d9a43,
          0x53fab62a25c59d2d, 0x8a1d640478d14d3d, 0xe55b7efd18d9fa2b, 0xa751c7df49c9e91a, 0xc76133703868d0e0,
@@ -151,9 +152,13 @@ def read_disc(iso, ga, media):
         def same(self, path, size, sha):
             pass
 
-    src = ga._disc_source(Path(iso))
-    if not src:
-        sys.exit(f"{iso} is not a disc image this can read")
+    # a whole disc's dump begins with a DVD-video partition: the game's is found by its own mark, as the runtime does
+    with open(iso, "rb") as f:
+        marks = [f.seek(base + 0x10000) and f.read(20) for base in PARTITIONS]
+    size = os.path.getsize(iso)
+    if XBOX_MARK not in marks:
+        sys.exit(f"{iso} is not an Xbox disc image ({size / 1e6:,.0f} MB)")
+    src = ga.Source("xbox", Path(iso), "disc", "", size, "xdvdfs")
     last = [-1]
 
     def progress(pos):

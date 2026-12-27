@@ -80,6 +80,12 @@ png = lambda im: (lambda b: (im.save(b, "PNG"), b.getvalue())[1])(io.BytesIO())
 (mod / "town.p3d").write_bytes(p3d([("wall.tga", 256, 256, png(light)), ("sign.tga", 256, 128, png(art(256, 128, 40).transpose(Image.FLIP_LEFT_RIGHT).rotate(180)))]))
 
 found = M.read_disc(out / "game.iso", ga, media)
+# the same disc as a whole dump: a DVD-video partition first
+with open(out / "whole.iso", "wb") as f:
+    f.seek(16 * 2048), f.write(b"\x01CD001\x01")
+    f.seek(0x18300000), f.write((out / "game.iso").read_bytes())
+assert M.read_disc(out / "whole.iso", ga, media).keys() == found.keys(), "a whole disc dump reads the same"
+(out / "whole.iso").unlink()
 by_name = {v[0]: k for k, v in found.items()}
 assert len(found) == 17, len(found)  # the uncompressed one both with and without alpha
 M.KNOWN = {by_name["Ps2_ex.tga"]}
