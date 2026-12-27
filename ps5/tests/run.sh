@@ -25,16 +25,18 @@ clang++ $V -c "$R/ps5/tests/vulkan.cpp" -o "$W/test.o" &
 for j in $(jobs -p); do wait "$j"; done
 "$O/shaders" 200 "$O/spv"
 [ -z "$(command -v spirv-val)" ] || for f in "$O"/spv/*.spv; do spirv-val --target-env vulkan1.3 "$f"; done
-clang++ "$W"/*.o "$VO"/{ps5_spirv,ps5_vma,gpu_shaders,gpu_texture,core_log,kernel_memory,harness_app_headless}.o $GLSL -ldl -lpthread -o "$O/vulkan_test"
+clang++ "$W"/*.o "$VO"/{ps5_spirv,ps5_vma,ps5_texturepack,gpu_shaders,gpu_texture,core_log,kernel_memory,harness_app_headless}.o $GLSL -ldl -lpthread -o "$O/vulkan_test"
 mkdir -p "$O/pictures"
 for scale in 1 2.25; do
     (cd "$O/run"; XBE_VK_OFFSCREEN=1 XBE_VK_DEBUG=2 XBE_RENDER_SCALE=$scale "$O/vulkan_test" "$O/pictures" > "vulkan$scale.txt" 2>&1) ||
         { grep -v '^ok' "$O/run/vulkan$scale.txt" | tail -20; exit 1; }
 done
 echo "Vulkan renderer tests passed"
+python3 "$R/ps5/tests/hd_pack.py" "$O/pack" > "$O/pack.txt" 2>&1 || { tail -20 "$O/pack.txt"; exit 1; }
+tail -1 "$O/pack.txt"
 # the title that tries out a console, on Linux with the harness's sound and controller
 clang++ $V -I"$R/src" -I"$O/vulkan/generated/game" -c "$R/ps5/tests/check.cpp" -o "$O/check.o"
-clang++ "$O/check.o" $(ls "$VO"/*.o | grep -v main_test) $GLSL -ldl -lpthread -o "$O/check_linux"
+clang++ "$O/check.o" $(ls "$VO"/*.o | grep -v 'main_test\|null_texturedumper') $GLSL -ldl -lpthread -o "$O/check_linux"
 mkdir -p "$O/check_run/game"; cp "$O/test.xbe" "$O/check_run/game/default.xbe"
 (cd "$O/check_run"; XBE_VK_OFFSCREEN=1 XBE_VK_DEBUG=2 XBE_CHECK_FRAMES=60 timeout 60 "$O/check_linux" . > "$O/check.txt" 2>&1) ||
     { tail -20 "$O/check.txt"; exit 1; }

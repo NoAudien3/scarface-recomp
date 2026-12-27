@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""hd_pack.py [out folder]: ps5/hd/make_pack.py on a made-up disc of made-up textures, without its upscaler"""
+import io, struct, sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hd"))
+import make_pack as M
+
+out = Path(sys.argv[1] if len(sys.argv) > 1 else "out/tests/pack")
+out.mkdir(parents=True, exist_ok=True)
+# keys and swizzling against values gpu::Hash and DecodeLevel gave
+noise = lambda n: bytes((i * i * 7 + i * 13 >> 3) & 255 for i in range(n))
+assert [M.texture_key(0x0C, 4, 4, noise(n)) for n in (8, 16, 24, 5, 100)] == [0xf8ef9b7d0e800b93, 0x199a4f1403880c25, 0x2694f4bca1600677, 0x9eb39dd1416840e4, 0x92e845917714edd7]
+assert M.swizzle(np.arange(32), 8, 4).tolist() == [0, 1, 8, 9, 2, 3, 10, 11, 16, 17, 24, 25, 18, 19, 26, 27,
+                                                   4, 5, 12, 13, 6, 7, 14, 15, 20, 21, 28, 29, 22, 23, 30, 31]
+
+
+def chunk(cid, own, children=b""):
+    return struct.pack("<III", cid, 12 + len(own), 12 + len(own) + len(children)) + own + children
+
+
+def text(s):
+    b = s.encode() + b"\0"
+    return bytes([len(b)]) + b
+
+
+def p3d(pictures):
+    body = b""
+    for name, w, h, data in pictures:
+        image = chunk(0x19001, text(name) + struct.pack("<7I", 14000, w, h, 32, 0, 1, 8), chunk(0x19002, struct.pack("<I", len(data)) + data))
+        body += chunk(0x19000, text(name) + struct.pack("<4I", 14000, w, h, 32), image)
+    return b"P3D\xff" + struct.pack("<II", 12, 12 + len(body)) + body
+
+
+def art(w, h, seed, disc=False):
+    y, x = np.mgrid[0:h, 0:w]
+    a = np.zeros((h, w, 4), np.uint8)
+    a[..., 0], a[..., 1], a[..., 2] = x * 255 // w, y * 255 // h, (np.sin((x / w + y / h) * 9 + seed) * 100 + 128)
+    a[..., 3] = ((x - w / 2) ** 2 + (y - h / 2) ** 2 < (w * 0.31) ** 2) * 255 if disc else 255
+    return Image.fromarray(a)
+
+
+def dds(im, fmt):
+    b = io.BytesIO()
+    (im if fmt else im.convert("RGBA")).save(b, "DDS", **({"pixel_format": fmt} if fmt else {}))
+    return b.getvalue()
+
+
+def iso(files, path):
+    """an Xbox disc with these files in its root"""
+    table, at, data = b"", 40, b""
+    for i, (name, body) in enumerate(files):
+        size = (14 + len(name) + 3) & ~3
+        right = (len(table) + size) // 4 if i + 1 < len(files) else 0
+        table += (struct.pack("<HHIIBB", 0, right, at, len(body), 0x80, len(name)) + name.encode()).ljust(size, b"\xff")
+        data += body + bytes(-len(body) % 2048)
+        at += (len(body) + 2047) // 2048
+    volume = bytearray(2048)
+    volume[:28] = b"MICROSOFT*XBOX*MEDIA" + struct.pack("<II", 39, len(table))
+    volume[0x7EC:] = b"MICROSOFT*XBOX*MEDIA"
+    path.write_bytes(bytes(32 * 2048) + volume + bytes(6 * 2048) + table.ljust(2048, b"\xff") + data)
+
+
+ga, media = M.explorer()
+import rcf
+buttons = [(n, 32, 32, dds(art(32, 32, i, True), "DXT3")) for i, n in enumerate(["Ps2_ex.tga", "Ps2_circle.tga", "Ps2_square.tga", "Ps2_trangle.tga",
+           "Ps2_start.tga", "Ps2_select.tga", "Ps2_L1.tga", "Ps2_L2.tga", "Ps2_L3.tga", "Ps2_R1.tga", "Ps2_R2.tga", "Ps2_R3.tga", "Ps2_dpad.tga"])]
+wall, leaf, sign = art(64, 64, 20), art(64, 32, 30, True), art(128, 64, 40)
+world = [("wall.tga", 64, 64, dds(wall, "DXT1")), ("leaf.tga", 64, 32, dds(leaf, "DXT5")), ("sign.tga", 128, 64, dds(sign, None))]
+iso([("cement.rcf", rcf.build_rcf([("art/hud.p3d", p3d(buttons)), ("art/town.p3d", p3d(world + buttons[:1]))])), ("default.xbe", b"XBEH")], out / "game.iso")
+
+# an HD mod: a bigger wall in the PC's lighter tones, and other art under the sign's name
+mod = out / "mod"
+mod.mkdir(exist_ok=True)
+light = art(256, 256, 20).point(lambda v: round(255 * (v / 255) ** (1 / 1.33)))
+png = lambda im: (lambda b: (im.save(b, "PNG"), b.getvalue())[1])(io.BytesIO())
+(mod / "town.p3d").write_bytes(p3d([("wall.tga", 256, 256, png(light)), ("sign.tga", 256, 128, png(art(256, 128, 40).transpose(Image.FLIP_LEFT_RIGHT).rotate(180)))]))
+
+found = M.read_disc(out / "game.iso", ga, media)
+by_name = {v[0]: k for k, v in found.items()}
+assert len(found) == 17, len(found)  # the uncompressed one both with and without alpha
+M.KNOWN = {by_name["Ps2_ex.tga"]}
+real = M.upscale
+
+
+def upscale(todo, pool, cap, gpu):  # the pictures the program would be given, enlarged plainly
+    for key, body, path in todo:
+        M.prepare((body, out / "in.png"))
+        im = Image.open(out / "in.png")
+        im.resize((im.width * 4, im.height * 4), Image.BICUBIC).save(out / "up.png")
+        assert M.finish((body, out / "up.png", cap, path))
+
+
+M.upscale = upscale
+sys.argv = ["make_pack.py", str(out / "game.iso"), "--pictures", str(mod), "--out", str(out / "textures")]
+M.main()
+pack = {int(p.stem.split("_")[1], 16): p for p in (out / "textures").rglob("*.dds")}
+assert len(pack) == 17, len(pack)
+
+
+def compare(name, want, folder, limit):
+    p = pack[by_name[name]]
+    got = Image.open(p)
+    d = np.asarray(got.convert("RGBA"), float) - np.asarray(want.resize(got.size, Image.BICUBIC), float)
+    seen = np.asarray(got.convert("RGBA"))[..., 3] > 250
+    err = np.abs(d[..., :3][seen]).mean()
+    print(f"  {name}: {got.size} from {p.parent.name}, off by {err:.1f}")
+    assert p.parent.name == folder and err < limit
+
+
+compare("wall.tga", wall, "pictures", 6)
+compare("leaf.tga", leaf, "upscaled", 8)
+compare("sign.tga", sign, "upscaled", 6)
+print("texture pack test passed")

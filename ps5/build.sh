@@ -95,13 +95,13 @@ HOST="$HOST -DXBE_RENDER_THREAD=0 $HOSTFLAGS"
 if [ "$GPU" = vulkan ]; then
     # the GPU reads the title's own vertices where it can
     HOST="$HOST -DXBE_RAW_VERTICES=1 -I$D/glslang -I$D/vma/include -I$D/vulkan-headers/include"
-    DRAW=$(ls "$R"/ps5/{vulkan,spirv,vma}.cpp)
+    DRAW=$(ls "$R"/ps5/{vulkan,texturepack,spirv,vma}.cpp)
     DRAWLIBS="$(find "$G" -name '*.a' ! -name libSPVRemapper.a) $([ "$T" = linux ] && echo -ldl || true)"
 else
     HOST="$HOST -DXBE_RAW_VERTICES=0"
-    DRAW="$R/sdk/harness/reference_renderer.cpp $([ "$T" = ps5 ] && ls "$R"/ps5/{backend,video}.cpp || echo "$R/sdk/harness/null_backend.cpp")"
+    DRAW="$R/sdk/harness/reference_renderer.cpp $R/sdk/harness/null_texturedumper.cpp $([ "$T" = ps5 ] && ls "$R"/ps5/{backend,video}.cpp || echo "$R/sdk/harness/null_backend.cpp")"
 fi
-SRC=$(ls "$RT"/*/*.cpp "$R"/src/*/*.cpp "$R/ps5/kbm_none.cpp" "$GEN/sha.cpp" "$R"/sdk/harness/{app_headless,null_texturedumper}.cpp |
+SRC=$(ls "$RT"/*/*.cpp "$R"/src/*/*.cpp "$R/ps5/kbm_none.cpp" "$GEN/sha.cpp" "$R/sdk/harness/app_headless.cpp" |
     grep -Ev '/runtime/app/|/core/input.cpp|/gpu/d3d12.cpp|/gpu/texturedumper.cpp|/audio/xaudio2.cpp|/common/kbm.cpp')
 if [ "$T" = ps5 ]; then
     HOST="$HOST -DXBE_HOST_EXE_DIR"

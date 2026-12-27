@@ -13,6 +13,7 @@
 #include "app/app.h"
 #include "draw_state.h"
 #include "gpu/backend.h"
+#include "gpu/texturedumper.h"
 #include "pass_shaders.h"
 #include "spirv.h"
 #include "vk_api.h"
@@ -92,6 +93,9 @@ struct Tex {
     TextureDesc d;
     uint64_t sig = 0, frame = 0;
     uint64_t palette = 0;  // hash of the colours a P8 texture was decoded with
+    uint64_t pack_size = 0;
+    uint64_t pack_key = 0;  // its texture pack image is still to come
+    Image pack;             // drawn in its place
 };
 
 struct Shader {
@@ -432,6 +436,8 @@ private:
     VkSampler StageSampler(const State& s, int i, const StageTextures& stages, bool clamp, bool fixed);
     VkSampler EnsureSampler(const VkSamplerCreateInfo& info, const float border[4]);
     void ReleaseOldTextures();
+    void LatchPackImage(Tex& tx);
+    void ReleasePack(Tex& tx);
     // draws
     void UploadConstants(const State& s, const DrawShaders& sh, const Assembled& a, const StageTextures& stages, GuestExtent size);
     void SetDynamics(const State& s, const Assembled& a, bool expanded, uint32_t gw);
@@ -487,6 +493,7 @@ private:
     VkDescriptorBufferInfo vsc_{}, dc_{};
     std::unordered_map<uint64_t, Target> targets_;
     std::unordered_map<uint32_t, uint64_t> target_used_;  // target address to the frame it was last used
+    uint64_t pack_bytes_ = 0, pack_frame_ = 0;            // texture pack images on the GPU, uploaded this frame
     std::unordered_map<uint64_t, Tex> textures_;          // by data address, a P8 texture's with its palette's above
     Target *rt_ = nullptr, *ds_ = nullptr;                // the draw's
     Image lut_;
@@ -848,6 +855,7 @@ void WriteFile(const std::filesystem::path& p, const void* data, size_t size) {
 }
 
 void VulkanBackend::LoadCaches() {
+    texturedumper::Update();
     cache_dir_ = app::ExeDir() / "shadercache";
     std::error_code ec;
     std::filesystem::create_directories(cache_dir_, ec);
@@ -1461,6 +1469,7 @@ Image* VulkanBackend::BindGuestTexture(const State& s, int stage, const TextureD
     const bool same = SameTexture(tx, d), used = tx.frame == presents_ + 1;
     if (!same) {
         Release(tx.img);
+        ReleasePack(tx);
         tx = {};
         tx.d = d;
         uint32_t w = d.width, h = d.height, levels = d.levels;
@@ -1491,10 +1500,55 @@ Image* VulkanBackend::BindGuestTexture(const State& s, int stage, const TextureD
                 }
             }
             Barrier(cb, tx.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            const uint32_t* colours = palette.va ? palette.colours : nullptr;
+            ReleasePack(tx);
+            uint64_t name = texturedumper::Key(d, fi, p, colours);
+            texturedumper::Dump(name, d, p, colours);
+            tx.pack_key = texturedumper::Replacing() ? name : 0;
         }
     }
+    if (tx.pack_key) LatchPackImage(tx);
+    if (tx.pack) return &tx.pack;
     if (fi.depth) stages.info[stage].shadow = ShadowDepthKind(d.format);
     return &tx.img;
+}
+
+// the texture pack's image for tx once it has loaded; the console's is drawn until then, and when memory runs short
+void VulkanBackend::LatchPackImage(Tex& tx) {
+    constexpr uint64_t kMostBytes = 2ull << 30, kMostPerFrame = 24ull << 20;
+    if (pack_bytes_ > kMostBytes || pack_frame_ > kMostPerFrame) return;
+    texturedumper::Image img;
+    texturedumper::Lookup got = texturedumper::Take(tx.pack_key, img);
+    if (got == texturedumper::Lookup::Loading) return;
+    tx.pack_key = 0;
+    if (got == texturedumper::Lookup::None) return;
+    VkFormat fmt = kBgra;
+    switch (img.format) {
+        case DXGI_FORMAT_BC1_UNORM: fmt = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; break;
+        case DXGI_FORMAT_BC2_UNORM: fmt = VK_FORMAT_BC2_UNORM_BLOCK; break;
+        case DXGI_FORMAT_BC3_UNORM: fmt = VK_FORMAT_BC3_UNORM_BLOCK; break;
+        case DXGI_FORMAT_BC7_UNORM: fmt = VK_FORMAT_BC7_UNORM_BLOCK; break;
+        case DXGI_FORMAT_R8G8B8A8_UNORM: fmt = VK_FORMAT_R8G8B8A8_UNORM; break;
+        default: break;
+    }
+    if (!CreateImage(tx.pack, fmt, img.width, img.height, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                     uint32_t(img.levels.size()))) {
+        tx.pack = {};
+        return;
+    }
+    // nothing has read it yet, so its upload runs ahead of the frame's draws
+    for (uint32_t l = 0; l < tx.pack.levels; l++) {
+        CopyToImage(early_, tx.pack, l, 0, img.levels[l].px, img.levels[l].pitch, fmt != kBgra && fmt != VK_FORMAT_R8G8B8A8_UNORM);
+        tx.pack_size += img.levels[l].px.size();
+    }
+    Barrier(early_, tx.pack, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    pack_bytes_ += tx.pack_size, pack_frame_ += tx.pack_size;
+}
+
+void VulkanBackend::ReleasePack(Tex& tx) {
+    Release(tx.pack);
+    pack_bytes_ -= tx.pack_size;
+    tx.pack_size = tx.pack_key = 0;
 }
 
 Image* VulkanBackend::BindTexture(const State& s, int stage, StageTextures& stages) {
@@ -1969,10 +2023,13 @@ void VulkanBackend::UploadGammaRamp() {
 void VulkanBackend::ReleaseOldTextures() {
     constexpr uint64_t kSweepEvery = 60, kIdleFrames = 600;
     constexpr size_t kTexturesKept = 2048;
-    if (presents_ % kSweepEvery != 0 || textures_.size() <= kTexturesKept) return;
+    constexpr uint64_t kPackBytesKept = 1ull << 30;
+    pack_frame_ = 0;
+    if (presents_ % kSweepEvery != 0 || (textures_.size() <= kTexturesKept && pack_bytes_ < kPackBytesKept)) return;
     for (auto it = textures_.begin(); it != textures_.end();) {
         if (it->second.frame + kIdleFrames < presents_) {
             Release(it->second.img);
+            ReleasePack(it->second);
             it = textures_.erase(it);
         } else {
             ++it;

@@ -7,11 +7,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 
+#include <unistd.h>
+
 #include "app/app.h"
 #include "gpu/backend.h"
+#include "gpu/shaders.h"
 #include "gpu/texture.h"
 #include "gpu/vertex.h"
 #include "kernel/kernel.h"
@@ -288,11 +292,39 @@ static void Expect(const char* name, const std::function<void(Scene&)>& scene, c
     Report(name, true);
 }
 
+// a texture pack: a 64 x 64 DXT1 image, green with a blue level 1, and a file that is no picture
+static const std::vector<uint8_t> kPacked = Noise(32 * 32 * 4, 77), kBroken = Noise(32 * 32 * 4, 78);
+static uint64_t PackKey(uint32_t format, const std::vector<uint8_t>& bytes) {
+    uint32_t shape[] = {format, 32, 32};
+    return Hash(bytes.data(), bytes.size(), Hash(shape, sizeof(shape)));
+}
+static void WritePack() {
+    std::filesystem::create_directories("textures/replacement/hud");
+    auto name = [](uint64_t key) {
+        char n[80];
+        std::snprintf(n, sizeof(n), "textures/replacement/hud/32x32_%016llx_A8R8G8B8.dds", (unsigned long long)key);
+        return std::string(n);
+    };
+    std::ofstream(name(PackKey(6, kBroken))) << "not a picture";
+    uint32_t h[32] = {};
+    std::memcpy(h, "DDS ", 4);
+    h[1] = 124, h[2] = 0x21007, h[3] = h[4] = 64, h[7] = 2, h[19] = 32, h[20] = 4, h[27] = 0x401008;
+    std::memcpy(&h[21], "DXT1", 4);
+    std::ofstream f(name(PackKey(6, kPacked)), std::ios::binary);
+    f.write(reinterpret_cast<const char*>(h), sizeof(h));
+    for (int level = 0; level < 2; level++) {
+        const uint16_t c = level ? 0x001F : 0x07E0;
+        const uint16_t block[4] = {c, c, 0, 0};
+        for (int i = 0; i < (level ? 64 : 256); i++) f.write(reinterpret_cast<const char*>(block), sizeof(block));
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) g_out = argv[1];
     if (const char* s = std::getenv("XBE_RENDER_SCALE")) g_scale = float(std::atof(s));
     if (!mem::Init()) return 2;
     kernel::g_base = mem::Base();
+    WritePack();
     g_vk = CreateBackend();
     if (!g_vk->Init(kW, kH)) return 2;
 
@@ -587,6 +619,33 @@ int main(int argc, char** argv) {
         bool ok = vulkan::ReadScreen(px, w, h);
         if (ok) std::memcpy(&at, &px[(size_t(h / 2) * w + w / 2) * 4], 4);
         Report("screen", ok && w == 1280 && Near(at, 0xFFEEDDCC, 1));
+    }
+    {
+        // the pack's image comes in once it has loaded; the console's stays for a file that does not load
+        uint32_t color = Linear(0x50001, 0x12, kW, kH), va = mem::VirtualFromPhysical(R32(color + 4)), depth = Linear(0x50001, 0x2E, kW, kH);
+        const uint32_t packed = Texture(6, 32, 32, 1, kPacked), broken = Texture(6, 32, 32, 1, kBroken);
+        const uint32_t pitch = (kW * 4 + 63) & ~63u;
+        uint32_t near = 0, far = 0, kept = 0;
+        for (int i = 0; i < 100 && near != 0xFF00FF00; i++) {
+            Scene c;
+            c.s = Defaults(color, depth);
+            c.draw = [&](uint32_t prim, uint32_t start, uint32_t count, const uint16_t* indices) { g_vk->Draw(c.s, prim, start, count, reinterpret_cast<const uint8_t*>(indices)); };
+            g_vk->Clear(c.s, 0, nullptr, 0xF0, 0xFF000000, 1, 0);
+            c.s.textures[0] = packed;
+            Quad(c, 0, 0, 64, 64, 0.5f, 0xFFFFFFFF);
+            c.s.tss[0][kTssMipFilter] = 1;
+            Quad(c, 100, 0, 104, 4, 0.5f, 0xFFFFFFFF);
+            c.s.textures[0] = broken;
+            Quad(c, 200, 0, 232, 32, 0.5f, 0xFFFFFFFF);
+            g_vk->Sync(va, 0);
+            near = R32(va + 32 * pitch + 32 * 4), far = R32(va + 2 * pitch + 102 * 4), kept = R32(va + 200 * 4);
+            g_vk->Present(SurfaceAt(color));
+            usleep(10000);
+        }
+        uint32_t first;
+        std::memcpy(&first, kBroken.data(), 4);
+        Report("texture pack", near == 0xFF00FF00 && far == 0xFF0000FF);
+        Report("texture pack, bad file", Near(kept & 0xFFFFFF, first & 0xFFFFFF, 1));
     }
     Report("validation", vulkan::ValidationErrors() == 0, "%.0f errors", vulkan::ValidationErrors());
     std::printf(g_failed ? "%d checks failed\n" : "Vulkan renderer tests passed\n", g_failed);
