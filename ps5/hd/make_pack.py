@@ -585,6 +585,11 @@ def from_folder(job):
     if not best:
         path.unlink(missing_ok=True)  # one an earlier version took
         return False
+    # a mod may keep something else in its alpha: the Xbox's draws would show a wall through it, or not at all
+    alpha = best.getchannel("A")
+    was, now = (np.asarray(x, float) for x in (old.getchannel("A"), alpha.resize(old.size, Image.BOX)))
+    if was.min() == 255 or np.abs(was - now).mean() > 12:
+        best.putalpha(old.getchannel("A").resize(best.size, Image.BICUBIC))
     if curve:
         r, g, b, a = best.split()
         best = Image.merge("RGBA", [c.point(list(curve)) for c in (r, g, b)] + [a])

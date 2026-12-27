@@ -94,8 +94,9 @@ mod = out / "mod"
 mod.mkdir(exist_ok=True)
 light = art(256, 256, 20).point(lambda v: round(255 * (v / 255) ** (1 / 1.33)))
 png = lambda im: (lambda b: (im.save(b, "PNG"), b.getvalue())[1])(io.BytesIO())
+see_through = lambda im: (im.putalpha(9), im)[1]  # another use of the alpha
 (mod / "town.p3d").write_bytes(p3d([("wall.tga", 256, 256, png(light)), ("sign.tga", 256, 128, png(art(256, 128, 40).transpose(Image.FLIP_LEFT_RIGHT))),
-                                   ("title.tga", 512, 256, png(title(4))), ("floor.tga", 256, 256, png(art(256, 256, 33).point(lambda v: round(255 * (v / 255) ** (1 / 1.33)))))]))
+                                   ("title.tga", 512, 256, png(title(4))), ("floor.tga", 256, 256, png(see_through(art(256, 256, 33).point(lambda v: round(255 * (v / 255) ** (1 / 1.33))))))]))
 
 found, fonts = M.read_disc(out / "game.iso", ga, media)
 # the same disc as a whole dump: a DVD-video partition first
@@ -152,6 +153,7 @@ def compare(name, want, folder, limit):
 
 compare("wall.tga", wall, "pictures", 6)
 compare("floor.tga", M.turned(art(64, 64, 33)), "pictures", 6)
+assert Image.open(pack[by_name["floor.tga"]]).convert("RGBA").getchannel("A").getextrema() == (255, 255), "the floor is solid"
 a = [np.asarray(im.resize((128, 64), Image.BOX).getchannel("A"), float) for im in (Image.open(pack[by_name["title.tga"]]).convert("RGBA"), M.turned(title(1)), title(1))]
 assert pack[by_name["title.tga"]].parent.name == "pictures"
 print("  title.tga: off by %.1f, upside down by %.1f" % (np.abs(a[0] - a[1]).mean(), np.abs(a[0] - a[2]).mean()))
