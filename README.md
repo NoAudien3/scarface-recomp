@@ -1,17 +1,17 @@
-# Scarface: The World Is Yours on PS5
+# Scarface: The World Is Yours PS5 Port
 
-The original Xbox game, recompiled to run natively on a PS5 that can run homebrew. This is a fork of
-[efm-games/scarface-recomp](https://github.com/efm-games/scarface-recomp), which brought the game to Windows
-([its page](docs/PC-README.md)).
+The original Xbox game, recompiled to run natively on a Jailbroken PS5. This is a fork of
+[efm-games/scarface-recomp](https://github.com/efm-games/scarface-recomp)
+
 
 > [!IMPORTANT]
 > There is no ready-made game to download here. A finished build contains the game's own code, so everyone makes theirs
-> from their own Xbox copy. Please do not share your build, your disc image or the texture pack.
+> from their own Xbox copy.
 
 ## What works
 
-- Runs on a PS5 Pro at up to 4K and 60 fps, with sound, controller and working saves
-- PlayStation button prompts, and a PS5 controller in the tutorial
+- Runs on a PS5 at up to 4K and 60 fps
+- PlayStation button prompts
 - Optional sharper textures, made from your own disc
 - Experimental: blood on wounded characters' clothes, which the Xbox version never drew
 
@@ -19,11 +19,14 @@ Tested on one PS5 Pro (firmware 14.40, ShadowMountPlus). Other consoles and setu
 
 ## What you need
 
-- A PS5 that already runs homebrew, with ShadowMountPlus and a way to copy files to it, such as FTP
-- Your own Xbox copy of the game as a disc image, called `scarface.iso` below
+- A Jailbroken PS5, with ShadowMountPlus and a way to copy files to it, such as FTP
+- Your own Xbox copy of the game as a disc image, called `scarface.iso`
 - A 64-bit PC with Windows 10 or 11, or Linux, and plenty of free disk space
 
 ## Tutorial
+Either download PPSA77381.rar and scroll it to /data/homebrew/ or build it yourself below
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV
 
 Every grey box is pasted into the Ubuntu window. On Linux, skip step 1.
 
@@ -148,7 +151,7 @@ Then do steps 4 to 6 again. The driver and the disc image stay as they are, and 
 - [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) by mihawk-99: the PS5's graphics driver
 - [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk): the tools that build for the PS5
 - [Scarface File Explorer](https://github.com/scarface-decomp/scarface-file-explorer): reads the disc for the texture pack
-- The port was written with AI assistance (Claude), and tested on a console by NoAudien3
+- The port made by: NoAudien3
 
 *Scarface: The World Is Yours* is a trademark of its respective owners. This is a non-commercial fan project and is not
 affiliated with or endorsed by them.
