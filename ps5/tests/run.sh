@@ -10,4 +10,32 @@ python3 "$R/ps5/tests/mkxbe.py" "$R/config/game.toml" "$R/src/game/hooks.cpp" "$
 cp "$O/test.xbe" "$O/run/game/default.xbe"
 (cd "$O/run"; XBE_VERBOSE=1 timeout 3 "$O/linux/scarface" "$O/run/game" > boot.txt 2>&1) || true
 grep -q 'returned 00000003' "$O/run/boot.txt" && echo "boot and fiber test passed" || { tail "$O/run/boot.txt"; exit 1; }
+# the Vulkan renderer: random shaders, then its pictures against the CPU renderer's, on whatever Vulkan driver is here
+"$R/ps5/build.sh" -t linux -r vulkan -g "$O/test.xbe" -o "$O/vulkan" > "$O/vulkan.log" 2>&1 || { tail -20 "$O/vulkan.log"; exit 1; }
+V="-std=c++20 -O1 -g -w -I$R/sdk/runtime -I$R/sdk/harness -I$R/sdk/harness/compat"
+GLSL="-Wl,--start-group $(find "$O/deps/glslang-linux" -name '*.a' ! -name libSPVRemapper.a | tr '\n' ' ') -Wl,--end-group"
+VO=$O/vulkan/obj; W=$O/vobj; mkdir -p "$W" "$O/spv"
+clang++ $V "$R/ps5/tests/shaders.cpp" "$VO"/{ps5_spirv,gpu_shaders,core_log}.o $GLSL -lpthread -o "$O/shaders" &
+# both ways of reading vertices in one program: the raw one, under another name, is the Vulkan renderer's
+clang++ $V -DXBE_RAW_VERTICES=1 -DAssemble=AssembleRaw_ -DFvfInputs=FvfInputsRaw_ -c "$R/sdk/runtime/gpu/vertex.cpp" -o "$W/raw.o" &
+clang++ $V -DAssemble=AssembleRaw_ -I"$O/deps/glslang" -I"$O/deps/vma/include" -I"$O/deps/vulkan-headers/include" -c "$R/ps5/vulkan.cpp" -o "$W/vulkan.o" &
+clang++ $V -DXBE_RAW_VERTICES=0 -c "$R/sdk/runtime/gpu/vertex.cpp" -o "$W/vertex.o" &
+clang++ $V -c "$R/sdk/harness/reference_renderer.cpp" -o "$W/reference.o" &
+clang++ $V -c "$R/ps5/tests/vulkan.cpp" -o "$W/test.o" &
+for j in $(jobs -p); do wait "$j"; done
+"$O/shaders" 200 "$O/spv"
+[ -z "$(command -v spirv-val)" ] || for f in "$O"/spv/*.spv; do spirv-val --target-env vulkan1.3 "$f"; done
+clang++ "$W"/*.o "$VO"/{ps5_spirv,ps5_vma,gpu_shaders,gpu_texture,core_log,kernel_memory,harness_app_headless}.o $GLSL -ldl -lpthread -o "$O/vulkan_test"
+mkdir -p "$O/pictures"
+for scale in 1 2.25; do
+    (cd "$O/run"; XBE_VK_OFFSCREEN=1 XBE_VK_DEBUG=2 XBE_RENDER_SCALE=$scale "$O/vulkan_test" "$O/pictures" > "vulkan$scale.txt" 2>&1) ||
+        { grep -v '^ok' "$O/run/vulkan$scale.txt" | tail -20; exit 1; }
+done
+echo "Vulkan renderer tests passed"
+if [ -n "$PS5_PAYLOAD_SDK" ]; then
+    # links without a real driver, to see that nothing else is missing
+    echo 'void* vk_icdGetInstanceProcAddr(void* i, const char* n) { return 0; }' > "$O/nodriver.c"
+    "$PS5_PAYLOAD_SDK/bin/prospero-clang" -c "$O/nodriver.c" -o "$O/nodriver.o"
+    PS5_VULKAN_LIB=$O/nodriver.o "$R/ps5/build.sh" -r vulkan -g "$O/test.xbe" -o "$O/ps5vulkan" | tail -1
+fi
 [ -z "$PS5_PAYLOAD_SDK" ] || "$R/ps5/build.sh" -g "$O/test.xbe" -o "$O/ps5" | tail -1
