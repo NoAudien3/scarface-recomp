@@ -12,7 +12,16 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE 0
+#endif
+#endif
+#ifdef __PROSPERO__
+extern "C" int sceKernelAllocateMainDirectMemory(size_t, size_t, int, intptr_t*);
+extern "C" int sceKernelMapDirectMemory(void**, size_t, int, int, intptr_t, size_t);
 #endif
 
 namespace mem {
@@ -27,6 +36,35 @@ static bool InPhysical(uint32_t va) {
     return (va >= kContiguousBase && va < kContiguousBase + kPhysicalSize) ||
            (va >= kWriteCombineBase && va < kWriteCombineBase + kPhysicalSize);
 }
+
+#ifndef _WIN32
+// the console's memory in both physical windows
+static bool MapPhysical() {
+    uint8_t* at[] = {g_base + kContiguousBase, g_base + kWriteCombineBase};
+#ifdef __PROSPERO__
+    int fd = shm_open(SHM_ANON, O_RDWR, 0600);
+#else
+    int fd = memfd_create("ram", 0);
+#endif
+    bool ok = fd >= 0 && !ftruncate(fd, kPhysicalSize);
+    for (uint8_t* p : at)
+        ok = ok && mmap(p, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) != MAP_FAILED;
+    if (fd >= 0) close(fd);
+#ifdef __PROSPERO__
+    if (!ok) {
+        // direct memory can be mapped twice as well, but type 3 is slow for the CPU to read
+        LOGW("memory: no shared memory, using direct memory");
+        intptr_t phys = 0;
+        ok = !sceKernelAllocateMainDirectMemory(kPhysicalSize, 0x20000, 3, &phys);
+        for (uint8_t* p : at) {
+            void* v = p;
+            ok = ok && !sceKernelMapDirectMemory(&v, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_FIXED, phys, 0x4000) && v == p;
+        }
+    }
+#endif
+    return ok;
+}
+#endif
 
 bool Init() {
     const uint64_t size = 1ull << 32;
@@ -57,11 +95,7 @@ bool Init() {
 #else
     void* p = mmap(reinterpret_cast<void*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     g_base = p == MAP_FAILED ? nullptr : static_cast<uint8_t*>(p);
-    int fd = g_base ? memfd_create("ram", 0) : -1;
-    if (fd < 0 || ftruncate(fd, kPhysicalSize) ||
-        mmap(g_base + kContiguousBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||
-        mmap(g_base + kWriteCombineBase, kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
-        g_base = nullptr;
+    if (g_base && !MapPhysical()) g_base = nullptr;
 #endif
     if (!g_base) {
         LOGE("memory: could not reserve the 4 GB guest space");
@@ -74,6 +108,18 @@ bool Init() {
 // page commit map, one byte per 4 KB page
 static std::vector<uint8_t> g_committed(0x100000, 0);
 
+#ifndef _WIN32
+// the host's pages may be larger than the guest's 4 KB: 16 KB on the PS5
+static uint64_t HostPage() {
+#ifdef XBE_TEST_HOST_PAGE
+    return XBE_TEST_HOST_PAGE;
+#else
+    static const uint64_t n = uint64_t(sysconf(_SC_PAGESIZE));
+    return n;
+#endif
+}
+#endif
+
 bool Commit(uint32_t va, uint32_t size) {
     if (!size || InPhysical(va)) return true;
     uint32_t first = va & ~(kPage - 1);
@@ -85,7 +131,8 @@ bool Commit(uint32_t va, uint32_t size) {
         return false;
     }
 #else
-    if (mprotect(g_base + first, size_t(end - first), PROT_READ | PROT_WRITE)) {
+    const uint64_t hp = HostPage(), lo = first & ~(hp - 1), hi = (end + hp - 1) & ~(hp - 1);
+    if (mprotect(g_base + lo, size_t(hi - lo), PROT_READ | PROT_WRITE)) {
         LOGE("memory: commit %08X+%X failed", first, uint32_t(end - first));
         return false;
     }
@@ -101,11 +148,27 @@ void Decommit(uint32_t va, uint32_t size) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
 #ifdef _WIN32
     VirtualFree(g_base + first, size_t(end - first), MEM_DECOMMIT);
-#else
-    madvise(g_base + first, size_t(end - first), MADV_DONTNEED);
-    mprotect(g_base + first, size_t(end - first), PROT_NONE);
+#endif
+    // a page committed again reads as zeros: a host page still partly in use is cleared, the others are mapped anew
+#ifndef _WIN32
+    for (uint64_t p = first; p < end; p += kPage)
+        if (g_committed[size_t(p >> 12)]) std::memset(g_base + p, 0, kPage);
 #endif
     for (uint64_t p = first; p < end; p += kPage) g_committed[size_t(p >> 12)] = 0;
+#ifndef _WIN32
+    const uint64_t hp = HostPage();
+    auto unused = [&](uint64_t h) {
+        for (uint64_t p = h; p < h + hp; p += kPage)
+            if (g_committed[size_t(p >> 12)]) return false;
+        return true;
+    };
+    for (uint64_t h = first & ~(hp - 1); h < end;) {
+        uint64_t e = h;
+        while (e < end && unused(e)) e += hp;
+        if (e > h) mmap(g_base + h, size_t(e - h), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
+        h = e > h ? e : h + hp;
+    }
+#endif
 }
 
 bool IsCommitted(uint32_t va) { return InPhysical(va) || g_committed[va >> 12] != 0; }

@@ -204,6 +204,11 @@ void Relaunch(const char* exe) {
         LOGE("relaunch: cannot start %s.exe (%lu)", exe, GetLastError());
     }
     std::_Exit(0);
+#elif defined(__PROSPERO__)
+    // a payload cannot start another program: the player starts it again, and the launch data on disk is picked up
+    LOGE("relaunch: start %s again", exe);
+    logx::Flush();
+    std::_Exit(0);
 #else
     char self[4096] = {};
     ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);

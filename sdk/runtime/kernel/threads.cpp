@@ -11,6 +11,9 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#ifdef __FreeBSD__
+#include <pthread_np.h>
+#endif
 #endif
 
 namespace kernel {
@@ -94,7 +97,11 @@ void NameHostThread(const char* name) {
     static Fn set = reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription")));
     if (set) set(GetCurrentThread(), w);
 #else
+#ifdef __FreeBSD__
+    pthread_set_name_np(pthread_self(), name);
+#else
     pthread_setname_np(pthread_self(), name);
+#endif
 #endif
 }
 

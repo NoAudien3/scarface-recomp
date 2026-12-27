@@ -21,10 +21,12 @@ Mode Output() { return Desktop(); }
 float RenderScale(uint32_t) { return 1.0f; }
 bool Widescreen() { return true; }
 
+#ifndef XBE_HOST_EXE_DIR  // a host with a fixed folder defines this and its own
 std::filesystem::path ExeDir() {
     static const std::filesystem::path dir = std::filesystem::current_path();
     return dir;
 }
+#endif
 int Instance() {
     static const int n = [] {
         const char* e = std::getenv("INSTANCE");

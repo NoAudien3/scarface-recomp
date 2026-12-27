@@ -19,6 +19,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <sys/mman.h>
 #endif
 
 #include <cstdint>
@@ -33,10 +35,28 @@ X86Func* Find(uint32_t guest);
 
 namespace {
 
-#ifdef _WIN32
-
 // Host frames are larger than the guest's, and a fiber can be suspended as deep as its guest stack allows.
-constexpr SIZE_T kFiberStack = 8u << 20;
+constexpr size_t kFiberStack = 8u << 20;
+
+#ifndef _WIN32
+// System V x86-64 host fibers for Linux and the PS5: a fiber is its saved stack pointer. The switch keeps what the ABI
+// says a call preserves: rbx, rbp, r12-r15, the SSE control bits and the x87 control word.
+extern "C" void x86_host_switch(void** save_sp, void* load_sp);
+__asm__(
+    ".text\n"
+    ".p2align 4\n"
+    ".type x86_host_switch,@function\n"
+    "x86_host_switch:\n"
+    "  pushq %rbp\n  pushq %rbx\n  pushq %r12\n  pushq %r13\n  pushq %r14\n  pushq %r15\n"
+    "  subq $8, %rsp\n  stmxcsr (%rsp)\n  fnstcw 4(%rsp)\n"
+    "  movq %rsp, (%rdi)\n"
+    "  movq %rsi, %rsp\n"
+    "  ldmxcsr (%rsp)\n  fldcw 4(%rsp)\n  addq $8, %rsp\n"
+    "  popq %r15\n  popq %r14\n  popq %r13\n  popq %r12\n  popq %rbx\n  popq %rbp\n"
+    "  retq\n"
+    ".size x86_host_switch,.-x86_host_switch\n");
+#define CALLBACK
+#endif
 
 struct FiberState {
     uint32_t desc = 0;       // guest descriptor address
@@ -44,7 +64,7 @@ struct FiberState {
     X86Context* ctx = nullptr;
     uint8_t* base = nullptr;
     bool started = false;    // the host fiber has run, so a switch to it resumes a host stack
-    void* handle = nullptr;  // CreateFiber/ConvertThreadToFiber handle
+    void* handle = nullptr;  // CreateFiber/ConvertThreadToFiber handle, elsewhere the saved stack pointer
 };
 
 thread_local std::unordered_map<uint32_t, FiberState*> g_fibers;
@@ -58,10 +78,34 @@ void CALLBACK FiberEntry(void* param) {
     x86_trap(*s->ctx, s->entry, "guest fiber function returned");
 }
 
+#ifndef _WIN32
+// the first switch to a fiber returns here, with g_current already set to it
+void FiberStart() { FiberEntry(g_current); }
+
+// a stack with an unmapped page below it, holding the frame x86_host_switch pops
+void* NewHostFiber() {
+    constexpr size_t kGuard = 0x4000;  // the PS5's page size, a multiple of Linux's
+    void* m = mmap(nullptr, kFiberStack + kGuard, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m == MAP_FAILED) return nullptr;
+    mprotect(m, kGuard, PROT_NONE);
+    auto* sp = reinterpret_cast<uint64_t*>(static_cast<uint8_t*>(m) + kGuard + kFiberStack);
+    *--sp = 0;  // FiberStart's return address, never used; leaves the stack aligned as after a call
+    *--sp = reinterpret_cast<uint64_t>(&FiberStart);
+    for (int i = 0; i < 6; i++) *--sp = 0;
+    uint32_t mxcsr;
+    uint16_t fcw;
+    __asm__ volatile("stmxcsr %0\n fnstcw %1" : "=m"(mxcsr), "=m"(fcw));
+    *--sp = uint64_t(mxcsr) | uint64_t(fcw) << 32;
+    return sp;
+}
+#endif
+
 // the first switch on a host thread: make the thread itself a fiber so guest fibers can switch back to it
 void EnsureCurrent(X86Context& ctx, uint8_t* base) {
     if (g_current) return;
-    void* handle = ConvertThreadToFiber(nullptr);
+    void* handle = nullptr;  // elsewhere set when the thread switches away
+#ifdef _WIN32
+    handle = ConvertThreadToFiber(nullptr);
     if (!handle) {
         DWORD err = GetLastError();
         if (err == ERROR_ALREADY_FIBER) handle = GetCurrentFiber();
@@ -70,6 +114,7 @@ void EnsureCurrent(X86Context& ctx, uint8_t* base) {
             x86_trap(ctx, 0, "ConvertThreadToFiber failed");
         }
     }
+#endif
     FiberState* s = new FiberState;
     s->desc = ctx.ecx;  // the source descriptor at the pivot is the current guest fiber
     s->ctx = &ctx;
@@ -92,9 +137,13 @@ FiberState* EnsureFiber(uint32_t desc, X86Context& ctx, uint8_t* base) {
     s->desc = desc;
     s->ctx = &ctx;
     s->base = base;
+#ifdef _WIN32
     s->handle = CreateFiber(kFiberStack, FiberEntry, s);
+#else
+    s->handle = NewHostFiber();
+#endif
     if (!s->handle) {
-        LOGE("fiber: CreateFiber failed (%lu)", (unsigned long)GetLastError());
+        LOGE("fiber: no host fiber for %08X", desc);
         x86_trap(ctx, 0, "CreateFiber failed");
     }
     g_fibers[desc] = s;
@@ -102,12 +151,9 @@ FiberState* EnsureFiber(uint32_t desc, X86Context& ctx, uint8_t* base) {
     return s;
 }
 
-#endif  // _WIN32
-
 }  // namespace
 
 void x86_pivot_ret(X86Context& ctx, uint8_t* base, int n) {
-#ifdef _WIN32
     EnsureCurrent(ctx, base);
     // the switch function has already loaded the target stack; finish its `ret n`
     const uint32_t target = X86_MEM32(ctx.esp);
@@ -123,11 +169,10 @@ void x86_pivot_ret(X86Context& ctx, uint8_t* base, int n) {
         dst->started = true;
     }
     g_current = dst;
+#ifdef _WIN32
     SwitchToFiber(dst->handle);
-    // another fiber switched back: g_current is self again and ctx already holds this fiber's restored state
 #else
-    // Windows first; other hosts keep the plain guest ret for now
-    (void)base;
-    ctx.esp += uint32_t(4 + n);
+    x86_host_switch(&self->handle, dst->handle);
 #endif
+    // another fiber switched back: g_current is self again and ctx already holds this fiber's restored state
 }

@@ -11,6 +11,8 @@ typedef const wchar_t* PCWSTR;
 typedef unsigned int UINT;
 typedef int BOOL;
 #define WINAPI
+enum { MB_ICONERROR = 0x10, MB_TOPMOST = 0x40000 };
+inline int MessageBoxW(HWND, const wchar_t*, const wchar_t*, UINT) { return 0; }
 #ifndef TRUE
 #define TRUE 1
 #endif

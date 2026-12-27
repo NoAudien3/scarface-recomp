@@ -1,6 +1,7 @@
 #include "gpu/history.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <cstdlib>
 #include <deque>
 #include <mutex>
@@ -117,7 +118,11 @@ void ClearWrites() {
 
 void DumpWrites(const std::wstring& path) {
     std::lock_guard<std::mutex> lock(g_lock);
+#ifdef _WIN32
     FILE* f = _wfopen(path.c_str(), L"w");
+#else
+    FILE* f = std::fopen(std::filesystem::path(path).string().c_str(), "w");
+#endif
     if (!f) return;
     std::fprintf(f, "# state writes of the captured frame, in order, with the title's return address\n");
     std::fprintf(f, "# tss: texture stage state, tf: texture factor, tex: SetTexture, ps: SetPixelShader\n");

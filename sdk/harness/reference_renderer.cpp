@@ -1312,6 +1312,21 @@ void Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const u
     if (zs.ok) Written(zs.data, zs.End());
 }
 
+bool ReadRgba(const Surface& s, std::vector<uint32_t>& px, uint32_t& w, uint32_t& h) {
+    Plane p = OpenPlane(s);
+    if (!p.ok) return false;
+    w = p.w, h = p.h;
+    px.resize(size_t(w) * h);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            Vec c = p.Load(x, y);
+            uint32_t v = 0xFF000000;
+            for (int i = 0; i < 3; i++) v |= uint32_t(Sat(c[i]) * 255) << (8 * i);
+            px[size_t(y) * w + x] = v;
+        }
+    return true;
+}
+
 bool WriteTga(const Surface& s, const char* path) {
     Plane p = OpenPlane(s);
     if (!p.ok) return false;

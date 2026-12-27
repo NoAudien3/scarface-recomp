@@ -1,0 +1,36 @@
+#pragma once
+#include "core/input.h"
+#include "sce.h"
+
+namespace pad_map {
+
+inline int16_t Axis(uint8_t v, bool invert) {
+    int d = int(v) - 128;
+    if (d > -10 && d < 10) return 0;  // the sticks rest a little off centre
+    int s = d < 0 ? d * 256 : d * 32767 / 127;
+    if (invert) s = -s;
+    return int16_t(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+}
+
+// DualSense report to the console's pad: cross A, circle B, square X, triangle Y, L1 white, R1 black, touch pad Back
+inline input::Pad ToXbox(const ScePadData& d) {
+    static constexpr struct { uint32_t from; uint16_t to; } kDigital[] = {
+        {0x10, 1}, {0x40, 2}, {0x80, 4}, {0x20, 8},  // d-pad up, down, left, right
+        {0x08, 16}, {0x100000, 32}, {0x02, 64}, {0x04, 128}};  // options, touch pad, L3, R3
+    static constexpr struct { uint32_t from; int to; } kAnalog[] = {
+        {0x4000, 0}, {0x2000, 1}, {0x8000, 2}, {0x1000, 3}, {0x800, 4}, {0x400, 5}};
+    input::Pad p;
+    p.connected = d.connected != 0;
+    if (!p.connected) return p;
+    for (auto& m : kDigital)
+        if (d.buttons & m.from) p.buttons |= m.to;
+    for (auto& m : kAnalog)
+        if (d.buttons & m.from) p.analog[m.to] = 255;
+    p.analog[6] = d.l2;
+    p.analog[7] = d.r2;
+    p.lx = Axis(d.lx, false), p.ly = Axis(d.ly, true);
+    p.rx = Axis(d.rx, false), p.ry = Axis(d.ry, true);
+    return p;
+}
+
+}  // namespace pad_map
