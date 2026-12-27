@@ -2,7 +2,8 @@
 """speed.py <default.xbe> <out.xbe> <info.txt>: the copy of the game's code that is recompiled for 60 fps.
 
 The animation update holds a frame's time to between 16 and 100 ms. At 60 fps many frames are a little shorter than 16, and
-each one put forward to 16 makes the animations gain. The lower limit becomes 1 ms, as the PC version's fix has it
+each one put forward to 16 makes the animations gain; in rage, which halves the game's time, all are, and the animations
+run at twice their speed. The lower limit becomes 1 ms, as the PC version's fix has it
 (FramerateVigilante in Scarface.FusionFix). Only a single, certain match is changed.
 
 info.txt gets the instructions of the few places that count frames or measure their time, to correct the rest by."""
@@ -43,7 +44,7 @@ class Image:
 
 
 def limits(image, text, low, high, near=64):
-    """[(file offset in text of the address of low, pushed as a limit)], and every place that names both"""
+    """[(offset in the code of the address of low, used as a limit)], and every place that names both"""
     code = image.body(text)
     lows, highs = image.floats(low), image.floats(high)
 
@@ -54,7 +55,9 @@ def limits(image, text, low, high, near=64):
     # push &high .. push &low, push the value's address, call
     pushed = [i for i in both if code[i - 1] == 0x68 and any(0 < i - j <= near and code[j - 1] == 0x68 for j in b)
               and re.match(rb"[\x50-\x57]", code[i + 4:i + 5]) and b"\xe8" in code[i + 5:i + 16]]
-    return pushed, both
+    # the Xbox's own way: movss xmm, [low], with no other place that names the two
+    loaded = [i for i in both if len(both) == 1 and code[i - 4:i - 1] == b"\xf3\x0f\x10"]
+    return pushed or loaded, both
 
 
 def find(data, what):

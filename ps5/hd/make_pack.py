@@ -34,7 +34,7 @@ XBOX_MARK, PARTITIONS = b"MICROSOFT*XBOX*MEDIA", (0, 0x18300000, 0x0FD90000, 0x0
 KNOWN = {0xe22ce6b0a773a3e7: "cross", 0xef5d3ac3a2813e63: "cross", 0x0d967a1d1c291077: "circle", 0xe8f14553424c85f6: "circle",
          0xacf5eb7e815d9a43: "square", 0x53fab62a25c59d2d: "square", 0x8a1d640478d14d3d: "triangle",
          0xe55b7efd18d9fa2b: "triangle", 0xa751c7df49c9e91a: "options", 0xc76133703868d0e0: "options",
-         0x6a935ef58534aa9c: "pad R2", 0xc61ef1e2a4605f16: "pad L2", 0x5e41bde99c04d051: "pad RS", 0x322677a36bb6d2e3: "pad icon"}
+         0x6a935ef58534aa9c: "pad R2", 0xc61ef1e2a4605f16: "pad L2", 0x5e41bde99c04d051: "pad RS", 0x322677a36bb6d2e3: "same"}
 FONT = 0x22000  # a font's chunk in a .p3d file
 
 # ---- names: gpu::Hash in sdk/runtime/gpu/shaders.cpp and texturedumper::Key
@@ -238,7 +238,54 @@ BUTTONS = {"ex": "cross", "x": "cross", "cross": "cross", "circle": "circle", "s
 # drawings of the whole controller, with an arrow to one part of it
 TUTORIAL = {"tutorial_analog_controller": "pad", "tutorial_analog_controller_r1": "pad R2", "tutorial_analog_controller_l1": "pad L2",
             "tutorial_analog_controller_r2": "pad R1", "tutorial_analog_controller_l2": "pad L1", "tutorial_analog_controller_r": "pad RS",
-            "tutorial_analog_controller_l": "pad LS", "pause_menu_icons_controller": "pad icon"}
+            "tutorial_analog_controller_l": "pad LS", "pause_menu_icons_controller": "same"}  # this one is a d-pad: any console's
+# the prompt font's other buttons have no names or known keys: how each looks as 12 by 12 levels of grey
+ICONS = {k: bytes.fromhex(v) for k, v in {
+    "L2": "5252525252525252525252525252525252525252525252525252493f453f4040404855515245274456565554545c8c4c"
+        "50242c38349b4f38383d894c4d1b343835ab4f38383d894c4c18343835ab6a4d383d894c4f1b293837728566383b874c"
+        "5237182d3131313130367f4c52513b1e1d22222222243b4f525252515050505050505052525252525252525252525252",
+    "L1": "5252525252525252525252525252525252525252525252525252524f392a313d4f52525252524f263f5c663a2d4f5252"
+        "5252394ac08e879f2f39525252522bacdc9987976a2a525252522bbef4ab797e532a525252523985f4c379752d395252"
+        "52524f2f7b9d784c274f52525252524f3d49353d4f525252525252525252525252525252525252525252525252525252",
+    "L3": "52524c3829262829384c52525249292c404c4e492e2b49524c292c433b39483a57372b4c382637453d30382731532f38"
+        "2a2c3c527c3c67752e3a4a2925254374ac4c69b543484e2825224769b96675ba5c404c2629243e66938c7884403b4029"
+        "3824215665535c4d43442c384c2822214247483c372c294c524928242422232b2629495252524c3829252529384c5252",
+    "R2": "525252525252525252525252525252525252525252525252503a483f3f3f3f3e414c52524c214d50504f4f53727a4c52"
+        "4c1633397fb9b95b3e7b66504c163539879aa372394f754d4c163539879ed04b384b744c4c1635395f5c6e533950584f"
+        "4c16313333333333384045524f1d1f21212121222a405152525150505050505051525252525252525252525252525252",
+    "R1": "5252525252525252525252525252525252525252525252525252524f372726394f52525252524f23121b3527254f5252"
+        "52523714212326831a3952525252281823232556372c52525252281a2323232b1c2b5252525237152323231e14395252"
+        "52524f281b1e1c18294f52525252524f3b2e2d3d4f525252525252525252525252525252525252525252525252525252",
+    "R3": "52524d3a292925293a4d5252524a2a2a404c514b2f2a4a524c292e3f34344739563c2a4c39262f43372c332c31532f39"
+        "292a3b7094754e813e394b2a292a4592afc65f9e7a475125292a428b9fbf5ea2823a492a292a417763876b8e4a334229"
+        "3926215766535d4d403f2b394c2926204243473d2f2e2a4c524a29262a2b2b2b262a4a5252524d3a292929293a4d5252",
+    "stick L": "52524d392b23252c394d5252524a2b2c414d504b2e2b4a524c2b2c433b39483a57362b4d392637453c30382731552f39"
+        "2a2b3e4a4a763b31263b4c2c2727455948b6433731485125272540564cb7674530404e232a2543665a84935b3c3b412b"
+        "3920285666535a4a44432c394c2924284341493d372c2b4d524a29212525242b262b4a5252524d392a27272a394d5252",
+    "stick R": "52524d392a28232c394d5252524a2b2d404c504b2f2a4a524c2b2c433b39483a57382a4c392637453c31382731553039"
+        "2a2e3d4a52888241263b4c2c2726445957c8b16e314851232726405659c0bc4d30404d282a273f665e8169613c3b412a"
+        "3925215665525a4a44432d394c2a242140414a3d372c2b4c524a2a252727232c262b4a5252524d392a27262a394d5252",
+    "dpad u": "52525252504d4e5052525252525251453446544f4751525252513b2c405c9f5b784d515252452748385289414e784652"
+        "512d2f3a345794473c514e504e243e443f495148464d4c4e4e23282a2934372f2d30424d512c283728293e3037383450"
+        "52451d3b372a443a472c455252513b1d27283e2f273b5152525251452c23242d4551525252525252514e4e5152525252",
+    "dpad d": "52525252504d4e50525252525252514536414c564951525252513b2c3c314d507b4d515252452748372d453b4e7b4a52"
+        "512c2e3a302e4c363b5056504e223d443e373f4c464d4c4e4e22282d29424a2e2d31414d512c27372a537b37373c3650"
+        "52451d3b3b578c42472c455252513b1d2b507e39273b5152525251452c26262d4551525252525252514e4e5152525252",
+    "dpad l": "52525252504d4e50525252525252514536414c564951525252513b2c3c314d507b4d515252452748372d453b4e7b4a52"
+        "512d3942362e4c363b5056504e267e8c7b4a3f4c464d4c4e4e2650575343372f2d31414d512c2b3b2a293e30373c3650"
+        "52451d3b372d443a472c455252513b1d27283d2e273b5152525251452c23232c4551525252525252514e4e5152525252",
+    "dpad r": "52525252504d4e505252525252525145363d4e4f4751525252513b2c392f4d517d4d515252452748372d453a517d4752"
+        "512d303a302e4544425b51504e2440453e3751908da1574e4e23282d2d33495a5763454d512c27372d2d3f313b3c3750"
+        "52451d3d372d453a472c455252513b1d27284030273b5152525251452c23252d4551525252525252514e4e5152525252",
+    "dpad lr": "52525252504d4e50525252525252514536414c564951525252513b2e3c314d507d4d515252452648372d453c4e7d4a52"
+        "512c3a42362e4848435a57504e277e8c7b4a51958ca0544e4e27505251414957535f484d512b2c382f2b3e33383c3750"
+        "52451c3c382f443a472e455252513a1c282a3d2f263b5152525251452b24242b4551525252525252514e4e5152525252",
+    "dpad ud": "52525252504d4e5052525252525251453748544f4751525252513b2d3c5fa05a784d51525245274838528c424e784652"
+        "512c2e3a345796483c514e504e223d443f495148454d4c4e4e232a2f2a434a2e2d31414d512c28382e517b37373c3650"
+        "52451d3b38528c42472d455252513b1d2b507e39273b5152525251452c26262d4551525252525252514e4e5152525252",
+    "select": "5252525252515152525252525252524a36302f344a5152525251412f4247393830415152524a29535253767088374a52"
+        "5235376570a4b67d6c7835525133408db9718f7d555b2e515133385f91a0946f412c2d5152372a2c2d4485522c213552"
+        "52472a29292926231e24495252513e282a2929282c405152525251453435353444515252525252525151515152525252"}.items()}
 
 
 def button_for(name):
@@ -259,11 +306,15 @@ def curve(points, steps=12):
     return out
 
 
-def draw_pad(mark, n, colour=(232, 238, 232, 255)):
+STICKS = {"LS": (0.36, 0.585), "RS": (0.64, 0.585)}
+
+
+def draw_pad(mark, n):
     """the PS5's controller in lines, with a red arrow to one part"""
+    colour, red = (232, 238, 232, 255), (226, 44, 36, 255)
     im = Image.new("RGBA", (n, n), (*colour[:3], 0))
-    d, u, icon = ImageDraw.Draw(im), n / 100, mark == "icon"
-    line, red = round((3.4 if icon else 1.3) * u), (226, 44, 36, 255)
+    d, u = ImageDraw.Draw(im), n / 100
+    line = round(1.3 * u)
 
     def path(points, **k):
         points = [(x * u, y * u) for x, y in points]
@@ -285,12 +336,6 @@ def draw_pad(mark, n, colour=(232, 238, 232, 255)):
     half = [(50, 31.5), (36, 31), (23, 30.5), (14, 35), (8.5, 48), (4.5, 64), (4, 79), (9, 87), (16, 85), (22, 76), (28, 69), (39, 67.5)]
     path(curve(half + [(50, 67.5)] + mirrored(half[1:])[::-1]))
     path([(34, 32), (66, 32), (63.5, 47.5), (36.5, 47.5)])  # the touch pad
-    if icon:
-        for x in (38, 62):
-            ring(x, 58, 5, fill=colour)
-        for x in (21, 79):
-            ring(x, 46, 5, fill=colour)
-        return im
     for a, b in ((0, -1), (1, 0), (0, 1), (-1, 0)):  # the d-pad's four keys, each a little house
         path([(21.5 + a * 2 , 45 + b * 2), *[(21.5 + a * k - b * w, 45 + b * k + a * w) for k, w in ((3.6, 1.9), (7, 1.9), (7, -1.9), (3.6, -1.9))]])
         ring(78.5 + a * 5.4, 45 + b * 5.4, 2.8)
@@ -301,7 +346,7 @@ def draw_pad(mark, n, colour=(232, 238, 232, 255)):
     for x in (30.5, 69.5):
         d.line([x * u, 34 * u, x * u, 38 * u], fill=colour, width=line)
     ring(50, 57, 1.8)
-    tips = {"L2": (24, 16.5, 1), "R2": (76, 16.5, 1), "L1": (24, 16.5, 1), "R1": (76, 16.5, 1), "LS": (36, 67.5, -1), "RS": (64, 67.5, -1)}
+    tips = {"L2": (24, 16.5, 1), "R2": (76, 16.5, 1), "L1": (24, 16.5, 1), "R1": (76, 16.5, 1)}  # a stick is only lit: the tutorial says which way
     if mark in tips:
         x, y, way = tips[mark]
         d.polygon([(x * u, y * u), ((x - 4.5) * u, (y - 5.5 * way) * u), ((x + 4.5) * u, (y - 5.5 * way) * u)], fill=red)
@@ -335,6 +380,17 @@ def draw_button(kind, n=512):
                 for x, y in (a, b):
                     d.ellipse(box(x - 4, y - 4, x + 4, y + 4), fill=c)
         return im
+    if kind.startswith("dpad"):  # the lit keys are the ones to press
+        for way, (a, b) in {"u": (0, -1), "r": (1, 0), "d": (0, 1), "l": (-1, 0)}.items():
+            for grow, colour in ((0, RIM), (3.5, FACE if way in kind[5:] else (44, 46, 52, 255))):
+                d.polygon([((50 + a * k - b * w) * u, (50 + b * k + a * w) * u) for k, w in
+                           ((5 + grow * 1.4, 0), (19 + grow * 0.4, 14 - grow), (48 - grow, 14 - grow), (48 - grow, grow - 14), (19 + grow * 0.4, grow - 14))], fill=colour)
+        return im
+    if kind.startswith("stick"):
+        for r, colour in ((49, RIM), (45, INK), (36, (62, 65, 73, 255)), (31, (34, 36, 41, 255))):
+            d.ellipse(box(50 - r, 50 - r, 50 + r, 50 + r), fill=colour)
+        d.text((50 * u, 51 * u), kind[-1], font=ImageFont.load_default(46 * u), fill=FACE, anchor="mm", stroke_width=round(1.5 * u), stroke_fill=FACE)
+        return im
     if kind in ("select", "options"):  # SELECT is a bar and START an arrow head, with their names over them
         d.text((50 * u, 24 * u), "SELECT" if kind == "select" else "START", font=ImageFont.load_default(25 * u), fill=FACE, anchor="mm",
                stroke_width=round(2.5 * u), stroke_fill=INK)
@@ -366,6 +422,22 @@ def closeness(a, b):
     return float(np.abs(small(a) - small(b)).mean())
 
 
+def shades(im):
+    im = turned(im).resize((84, 84), Image.LANCZOS)
+    back = Image.new("RGB", (84, 84), (70, 90, 70))
+    back.paste(im, (0, 0), im)
+    return np.asarray(back.convert("L").resize((12, 12), Image.BOX), float).reshape(-1)
+
+
+def icon(im):
+    """which of ICONS a picture is"""
+    if im.width != im.height or im.width > 128:
+        return None
+    seen = shades(im)
+    near = sorted((float(np.abs(seen - np.frombuffer(look, np.uint8)).mean()), kind) for kind, look in ICONS.items())
+    return near[0][1] if near[0][0] < 2 and near[1][0] > near[0][0] * 1.5 else None
+
+
 def same_button(im, samples):
     """(kind, stored upside down) of the known button whose art this is another copy of, else (None, True)"""
     if im.width != im.height or not 16 <= im.width <= 128 or im.getchannel("A").getextrema()[0] > 40:
@@ -380,25 +452,34 @@ def turned(im):
     return im.transpose(Image.FLIP_TOP_BOTTOM)
 
 
-def seen_colour(im):
-    a = np.asarray(im, float)
-    weight = a[..., 3:] / max(a[..., 3].sum(), 1)
-    return (*(int(v) for v in (a[..., :3] * weight).sum(axis=(0, 1))), 255)
+def red_spot(im):
+    """the middle of what is red"""
+    a = np.asarray(im).astype(int)
+    y, x = np.nonzero((a[..., 3] > 128) & (a[..., 0] > 100) & (a[..., 1] < 60) & (a[..., 2] < 60))
+    return (float(x.mean()) + 0.5, float(y.mean()) + 0.5) if len(x) else None
 
 
 def make_button(old, kind, down=True):
     """the new art where the old one was: the same middle, no bigger than it. The disc's pictures begin with their
     bottom row (down), so the new one has to as well"""
+    if kind == "same":  # over what an earlier pack put there
+        return old.resize((old.width * 4, old.height * 4), Image.LANCZOS)
     pad = kind.startswith("pad")
     scale = max(1, min(8, (512 if pad else 256) // max(old.size)))
     w, h = old.width * scale, old.height * scale
     seen = old.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() or (0, 0, *old.size)
     side = max(seen[2] - seen[0], seen[3] - seen[1]) * scale
-    art = draw_pad("icon", side * 4, seen_colour(old)) if kind == "pad icon" else draw_button(kind, side * (2 if pad else 4))
+    if kind in ("L1", "R1"):  # letters need more room than the Xbox's small white and black buttons
+        side = max(side, round(min(w, h) * 0.85))
+    art = draw_button(kind, side * (2 if pad else 4))
     art = art.resize((side, side), Image.LANCZOS)
     if down:
         art = turned(art)
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if spot := red_spot(old) if kind[4:] in STICKS else None:  # the stick where it was, for what the game draws around it
+        at = STICKS[kind[4:]][0], 1 - STICKS[kind[4:]][1] if down else STICKS[kind[4:]][1]
+        im.paste(art, tuple(round(s * scale - a * side) for s, a in zip(spot, at)))
+        return im
     x, y = (seen[0] + seen[2]) * scale // 2 - side // 2, (seen[1] + seen[3]) * scale // 2 - side // 2
     im.paste(art, (min(max(x, 0), w - side), min(max(y, 0), h - side)))
     return im
@@ -625,6 +706,7 @@ def main():
         kind, down, old = named(key), True, None
         if max(w, h) <= 128:
             old = picture(dds)
+            kind = kind or (icon(old) if key in fonts else None)
             alike_kind, alike_down = same_button(old, samples)
             if not kind or kind == alike_kind:
                 kind, down = kind or alike_kind, alike_down
