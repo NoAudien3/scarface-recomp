@@ -38,6 +38,8 @@ uint32_t FaceSize(const TextureDesc& d);  // cube face stride
 uint32_t TotalSize(const TextureDesc& d);
 
 // converts one level (one face) from guest memory into what Host describes, rows tightly packed
+// whether every texel of level 0 of a 2D texture is solid, as the console draws it
+bool Opaque(const TextureDesc& d, const uint8_t* guest, const uint32_t* palette);
 void DecodeLevel(const TextureDesc& d, uint32_t level, uint32_t face, const uint8_t* guest, const uint32_t* palette,
                  std::vector<uint8_t>& out, uint32_t& row_pitch);
 

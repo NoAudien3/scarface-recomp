@@ -3,6 +3,7 @@
 //   /data/scarface/game/default.xbe with its data folders, or /data/scarface/game.iso
 //   /data/scarface/30fps, a file or folder with anything in it or nothing, keeps the title to the console's 30 fps
 //   /data/scarface/logs has a log for each start, and beside it a _crash.txt when that one ended in a fault
+//   and a _stuck.txt when a loading screen did not end
 //   /data/scarface/logs and /data/scarface/hdd (saves) are made here
 #include <unistd.h>
 
@@ -124,6 +125,7 @@ int main() {
         std::this_thread::sleep_for(std::chrono::seconds(1));
 #ifdef XBE_PS5_TITLE
         if (second % 10 == 0) crash::Memory();
+        crash::Watch();
 #endif
         logx::Flush();
     }

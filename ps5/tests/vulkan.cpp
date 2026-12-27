@@ -295,6 +295,8 @@ static void Expect(const char* name, const std::function<void(Scene&)>& scene, c
 
 // a texture pack: a 64 x 64 DXT1 image, green with a blue level 1, and a file that is no picture
 static const std::vector<uint8_t> kPacked = Noise(32 * 32 * 4, 77), kBroken = Noise(32 * 32 * 4, 78);
+// one with no alpha on the console and one with, both green and see-through in the pack
+static const std::vector<uint8_t> kSolid = Noise(32 * 32 * 4, 79), kSheer = Noise(32 * 32 * 4, 80);
 static uint64_t PackKey(uint32_t format, const std::vector<uint8_t>& bytes) {
     uint32_t shape[] = {format, 32, 32};
     return Hash(bytes.data(), bytes.size(), Hash(shape, sizeof(shape)));
@@ -309,6 +311,14 @@ static void WritePack() {
     std::ofstream(name(PackKey(6, kBroken))) << "not a picture";
     uint32_t h[32] = {};
     std::memcpy(h, "DDS ", 4);
+    h[1] = 124, h[2] = 0x1007, h[3] = h[4] = 64, h[19] = 32, h[20] = 0x41, h[22] = 32, h[23] = 0xFF0000, h[24] = 0xFF00, h[25] = 0xFF, h[26] = 0xFF000000;
+    for (uint64_t key : {PackKey(7, kSolid), PackKey(6, kSheer)}) {
+        std::ofstream f(name(key), std::ios::binary);
+        f.write(reinterpret_cast<const char*>(h), sizeof(h));
+        const uint32_t green = 0x0000FF00;
+        for (int i = 0; i < 64 * 64; i++) f.write(reinterpret_cast<const char*>(&green), 4);
+    }
+    std::fill(h + 21, h + 32, 0);
     h[1] = 124, h[2] = 0x21007, h[3] = h[4] = 64, h[7] = 2, h[19] = 32, h[20] = 4, h[27] = 0x401008;
     std::memcpy(&h[21], "DXT1", 4);
     std::ofstream f(name(PackKey(6, kPacked)), std::ios::binary);
@@ -647,6 +657,36 @@ int main(int argc, char** argv) {
         std::memcpy(&first, kBroken.data(), 4);
         Report("texture pack", near == 0xFF00FF00 && far == 0xFF0000FF);
         Report("texture pack, bad file", Near(kept & 0xFFFFFF, first & 0xFFFFFF, 1));
+    }
+    {
+        // a wall that is solid on the console stays solid, whatever the pack's picture has in its alpha
+        uint32_t color = Linear(0x50001, 0x12, kW, kH), va = mem::VirtualFromPhysical(R32(color + 4)), depth = Linear(0x50001, 0x2E, kW, kH);
+        const uint32_t solid = Texture(7, 32, 32, 1, kSolid), sheer = Texture(6, 32, 32, 1, kSheer), pitch = (kW * 4 + 63) & ~63u;
+        uint32_t wall = 0, glass = 0;
+        for (int i = 0; i < 100 && !(wall == 0xFF00FF00 && glass == 0xFFFF0000); i++) {
+            Scene c;
+            c.s = Defaults(color, depth);
+            c.draw = [&](uint32_t prim, uint32_t start, uint32_t count, const uint16_t* indices) { g_vk->Draw(c.s, prim, start, count, reinterpret_cast<const uint8_t*>(indices)); };
+            g_vk->Clear(c.s, 0, nullptr, 0xF0, 0xFFFF0000, 1, 0);
+            c.Simple(kMAlphaTestEnable, 1), c.Simple(kMAlphaFunc, 0x204), c.Simple(kMAlphaRef, 128);  // greater
+            c.s.textures[0] = solid;
+            Quad(c, 0, 0, 64, 64, 0.5f, 0xFFFFFFFF);
+            c.s.textures[0] = sheer;
+            Quad(c, 100, 0, 164, 64, 0.5f, 0xFFFFFFFF);
+            g_vk->Sync(va, 0);
+            wall = R32(va + 32 * pitch + 32 * 4), glass = R32(va + 32 * pitch + 132 * 4);
+            g_vk->Present(SurfaceAt(color));
+            usleep(10000);
+        }
+        Report("texture pack, solid walls", wall == 0xFF00FF00 && glass == 0xFFFF0000);
+        auto opaque = [](uint32_t format, std::vector<uint8_t> block) {
+            TextureDesc d;
+            d.format = format, d.width = d.height = 4, d.levels = d.depth = 1;
+            return Opaque(d, block.data(), nullptr);
+        };
+        Report("solid textures", opaque(0x0C, {0, 0, 1, 0, 0, 0, 0, 0}) && !opaque(0x0C, {0, 0, 1, 0, 0, 0, 0, 3}) && opaque(0x0C, {1, 0, 0, 0, 0, 0, 0, 3}) &&
+               opaque(0x0F, {255, 255, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}) == false && opaque(0x0F, {255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}) &&
+               !opaque(0x0F, {254, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}) && !opaque(0x0E, {255, 255, 255, 255, 255, 255, 255, 0x7F, 0, 0, 0, 0, 0, 0, 0, 0}));
     }
     // blood over a skinned mesh in perspective: bone 0 is hurt in front, bone 1 half as much behind, bone 2 not at all
     for (bool seen : {true, false}) {

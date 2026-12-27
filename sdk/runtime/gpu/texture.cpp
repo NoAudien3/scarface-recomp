@@ -6,6 +6,7 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 #include "core/log.h"
 #include "kernel/kernel.h"
@@ -563,6 +564,41 @@ void ApplyPixelConstants(State& s, uint32_t first, uint32_t count) {
     uint32_t f0 = fmap & 0xF, f1 = (fmap >> 4) & 0xF;
     if (mine(f0)) s.simple[kMPsFinalConstant0 >> 2] = PackColor(s.psc[f0]);
     if (mine(f1)) s.simple[kMPsFinalConstant1 >> 2] = PackColor(s.psc[f1]);
+}
+
+bool Opaque(const TextureDesc& d, const uint8_t* guest, const uint32_t* palette) {
+    const FormatInfo& fi = Format(d.format);
+    if (!fi.compressed) {
+        std::vector<uint8_t> px;
+        uint32_t pitch;
+        DecodeLevel(d, 0, 0, guest, palette, px, pitch);
+        if (fi.host != Host::BGRA8) return false;
+        for (size_t i = 3; i < px.size(); i += 4)
+            if (px[i] != 255) return false;
+        return true;
+    }
+    const uint32_t blocks = std::max(d.width / 4, 1u) * std::max(d.height / 4, 1u);
+    for (uint32_t b = 0; b < blocks; b++) {
+        const uint8_t* p = guest + size_t(b) * (fi.host == Host::BC1 ? 8 : 16);
+        uint64_t bits;
+        std::memcpy(&bits, p, 8);
+        if (fi.host == Host::BC1) {
+            // the first colour no more than the second: index 3 is see-through
+            if (uint16_t(bits) > uint16_t(bits >> 16)) continue;
+            const uint32_t index = uint32_t(bits >> 32);
+            if (index & index >> 1 & 0x55555555) return false;
+        } else if (fi.host == Host::BC2) {
+            if (~bits) return false;
+        } else {
+            const uint32_t a0 = p[0], a1 = p[1];
+            for (int i = 0; i < 16; i++) {
+                const uint32_t index = uint32_t(bits >> (16 + i * 3)) & 7;
+                const uint32_t a = index == 0 ? a0 : index == 1 ? a1 : a0 <= a1 && index == 7 ? 255 : a0 <= a1 && index == 6 ? 0 : std::min(a0, a1);
+                if (a != 255) return false;
+            }
+        }
+    }
+    return true;
 }
 
 }  // namespace gpu

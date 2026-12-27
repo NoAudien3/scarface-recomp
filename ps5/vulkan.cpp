@@ -17,6 +17,9 @@
 #include "pass_shaders.h"
 #include "spirv.h"
 #include "vk_api.h"
+#ifdef XBE_PS5_TITLE
+#include "crash.h"
+#endif
 
 #define VMA_STATIC_VULKAN_FUNCTIONS 0
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 1
@@ -67,6 +70,7 @@ struct Image {
     uint32_t w = 0, h = 0, depth = 1, levels = 1, layers = 1;
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    bool solid = false;  // sampled with an alpha of 1, whatever it holds
     explicit operator bool() const { return img != VK_NULL_HANDLE; }
 };
 
@@ -96,6 +100,7 @@ struct Tex {
     uint64_t pack_size = 0;
     uint64_t pack_key = 0;  // its texture pack image is still to come
     Image pack;             // drawn in its place
+    bool solid = false;     // the console's has no alpha, so its pack image must not either: walls would vanish
 };
 
 struct Shader {
@@ -372,7 +377,7 @@ private:
     void SavePipelineCache();
     // resources
     bool CreateImage(Image& i, VkFormat fmt, uint32_t w, uint32_t h, VkImageUsageFlags usage, uint32_t levels = 1,
-                     uint32_t depth = 1, bool cube = false);
+                     uint32_t depth = 1, bool cube = false, bool solid = false);
     VkImageView CreateView(const Image& i, VkImageViewType type, VkImageAspectFlags aspect);
     void Destroy(Image& i);
     void Release(Image& i) {
@@ -530,7 +535,7 @@ private:
     std::vector<Query> counted_;  // since the last ClearReport
     std::deque<Report> reports_;
     uint64_t presents_ = 0;
-    uint64_t draws_ = 0;
+    uint64_t draws_ = 0, draws_seen_ = 0;
     std::chrono::steady_clock::time_point fps_t_ = std::chrono::steady_clock::now();
 };
 
@@ -921,6 +926,7 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
 VkImageView VulkanBackend::CreateView(const Image& i, VkImageViewType type, VkImageAspectFlags aspect) {
     VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vi.image = i.img, vi.viewType = type, vi.format = i.fmt;
+    if (i.solid) vi.components.a = VK_COMPONENT_SWIZZLE_ONE;
     vi.subresourceRange = {aspect, 0, i.levels, 0, i.layers};
     VkImageView v = VK_NULL_HANDLE;
     Check(vkCreateImageView(dev_, &vi, nullptr, &v), "image view");
@@ -928,8 +934,9 @@ VkImageView VulkanBackend::CreateView(const Image& i, VkImageViewType type, VkIm
 }
 
 bool VulkanBackend::CreateImage(Image& i, VkFormat fmt, uint32_t w, uint32_t h, VkImageUsageFlags usage, uint32_t levels,
-                                uint32_t depth, bool cube) {
+                                uint32_t depth, bool cube, bool solid) {
     i = {};
+    i.solid = solid;
     i.fmt = fmt, i.w = w, i.h = h, i.depth = depth, i.layers = cube ? 6 : 1;
     i.levels = std::min(levels, uint32_t(std::bit_width(std::max({w, h, depth}))));
     i.aspect = fmt == kDepthFormat ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT
@@ -1506,6 +1513,7 @@ Image* VulkanBackend::BindGuestTexture(const State& s, int stage, const TextureD
             uint64_t name = texturedumper::Key(d, fi, p, colours);
             texturedumper::Dump(name, d, p, colours);
             tx.pack_key = texturedumper::Replacing() ? name : 0;
+            tx.solid = tx.pack_key && Opaque(d, p, colours);
         }
     }
     if (tx.pack_key) LatchPackImage(tx);
@@ -1533,7 +1541,7 @@ void VulkanBackend::LatchPackImage(Tex& tx) {
         default: break;
     }
     if (!CreateImage(tx.pack, fmt, img.width, img.height, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                     uint32_t(img.levels.size()))) {
+                     uint32_t(img.levels.size()), 1, false, tx.solid)) {
         tx.pack = {};
         return;
     }
@@ -2049,6 +2057,9 @@ void VulkanBackend::ApplySettings() {
 }
 
 void VulkanBackend::Present(const Surface& front) {
+#ifdef XBE_PS5_TITLE
+    crash::Frame(uint32_t(draws_ - draws_seen_)), draws_seen_ = draws_;
+#endif
     Target* t = EnsureTarget(front, false);
     if (t && LatchCpuWrite(*t)) UploadTarget(*t, front);
     if (ramp_dirty_) UploadGammaRamp();
@@ -2104,7 +2115,7 @@ void VulkanBackend::Present(const Surface& front) {
              kReportEvery / std::chrono::duration<double>(now - fps_t_).count(), (unsigned long long)(draws_ / kReportEvery),
              psos_.size(), textures_.size(), (unsigned long long)(pack_bytes_ >> 20));
         fps_t_ = now;
-        draws_ = 0;
+        draws_ = draws_seen_ = 0;
         SavePipelineCache();
     }
 }

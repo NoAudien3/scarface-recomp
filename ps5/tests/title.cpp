@@ -69,6 +69,40 @@ static std::string Crash(size_t how) {
     return text;
 }
 
+// a "game" that never gets on: one function calls another that waits
+__attribute__((noinline)) X86_FUNC(sub_00013000) { usleep(3000); ctx.eax++; }
+__attribute__((noinline)) X86_FUNC(sub_00013100) { while (ctx.eax < 1u << 30) sub_00013000(ctx, base); ctx.eax = 1; }
+__attribute__((noinline)) X86_FUNC(sub_00013200) { ctx.eax = 0; }
+static void* Wait(void*) {
+    static X86Context ctx{};
+    sub_00013100(ctx, mem::Base());
+    return nullptr;
+}
+static std::string Stuck() {
+    std::remove("stuck_stuck.txt");
+    pid_t child = fork();
+    if (!child) {
+        static const X86FuncMapping funcs[] = {{0x13000, sub_00013000}, {0x13100, sub_00013100}, {0x13200, sub_00013200}, {0, nullptr}};
+        crash::Install("stuck_crash.txt", funcs);
+        title::StartThread(Wait, nullptr);
+        usleep(50000);
+        crash::Frame(5);   // before the world has been drawn: a menu
+        crash::Watch();
+        for (int i = 0; i < 50; i++) crash::Frame(500);
+        for (int i = 0; i < 39; i++) crash::Frame(12), crash::Watch();
+        const bool early = !access("stuck_stuck.txt", F_OK);
+        for (int i = 0; i < 80; i++) crash::Frame(12), crash::Watch();
+        _exit(early ? 3 : 0);  // the thread went on through all of it
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    CHECK(WIFEXITED(status) && !WEXITSTATUS(status));
+    std::ifstream f("stuck_stuck.txt");
+    std::string text{std::istreambuf_iterator<char>(f), {}};
+    std::remove("stuck_stuck.txt");
+    return text;
+}
+
 int main() {
     CHECK(mem::Init());
     // first, while there are no threads a fork would lose
@@ -76,6 +110,10 @@ int main() {
     CHECK(null.find("the game's address 00000010") != null.npos && null.find("in sub_00012340") != null.npos &&
           null.find("from sub_00012300") != null.npos && null.find("end") != null.npos);
     CHECK(deep.find("signal 11") != deep.npos && deep.find("end") != deep.npos);
+    const std::string stuck = Stuck();
+    CHECK(stuck.find("from sub_00013100") != stuck.npos && stuck.find("disc: ") != stuck.npos && stuck.find("end") != stuck.npos &&
+          stuck.find("report 2") == stuck.npos && stuck.find("did not") == stuck.npos);
+    if (g_failed) std::printf("%s--\n", stuck.c_str());
     if (g_failed) std::printf("%s--\n%s", null.c_str(), deep.c_str());
     uint8_t* b = mem::Base();
     // committed memory reads as zeros, also what an earlier use left there

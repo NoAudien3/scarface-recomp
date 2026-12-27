@@ -108,3 +108,8 @@ Shared runtime changes: guest fibers outside Windows (`cpu/fibers.cpp`), 16 KB h
 `ps5/tests/run.sh` tests without the game: tiling, pad mapping, memory, booting a made up image that switches fibers,
 random shaders, and the Vulkan renderer's pictures against the CPU renderer's. With `PS5_VULKAN` set also the title: its
 memory and threads on a PC model of the console's calls, and that it links and packages.
+
+## When something goes wrong
+
+Each start writes a log in `/data/scarface/logs`. A crash leaves a `_crash.txt` beside it that names the game's functions it
+happened in, and a loading screen of more than 40 seconds a `_stuck.txt` with what each of the game's threads was doing.

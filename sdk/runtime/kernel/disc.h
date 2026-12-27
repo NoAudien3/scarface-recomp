@@ -1,6 +1,7 @@
 #pragma once
 // Xbox DVD file system images (.iso): a whole disc dump, its game partition behind the video one, or the game
 // partition alone (xiso). Read only.
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -9,6 +10,8 @@
 #include <vector>
 
 namespace kernel {
+
+inline std::atomic<uint64_t> g_disc_reads{0}, g_disc_bytes{0};  // so far, for reports
 
 class Disc {
 public:

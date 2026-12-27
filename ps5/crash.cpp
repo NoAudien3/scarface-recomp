@@ -6,10 +6,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <string>
 #include <vector>
 
 #ifdef __PROSPERO__
@@ -21,7 +24,9 @@
 
 #include "core/log.h"
 #include "cpu/x86_ops.h"
+#include "kernel/disc.h"
 #include "kernel/memory.h"
+#include "title.h"
 
 namespace crash {
 namespace {
@@ -58,6 +63,73 @@ void Where(const char* what, uintptr_t pc) {
     else
         Line("  %s the port or the driver (%+ld)\n", what, from_here);
 }
+
+// what a thread was doing when it was asked, taken in its own signal handler
+constexpr int kAsk = SIGUSR2, kMostLooked = 4096;
+struct Look {
+    uintptr_t pc[kMostFrames];
+    int count;
+};
+Look g_look;
+std::atomic<int> g_look_state{0};  // 1 asked, 2 being answered, 3 answered
+
+bool InGame(uintptr_t pc) { return !g_funcs.empty() && pc >= g_funcs.front().host && pc < g_funcs.back().host; }
+
+void AskHandler(int, siginfo_t*, void* context) {
+    const int saved = errno;
+    int asked = 1;
+    if (g_look_state.compare_exchange_strong(asked, 2)) {
+        const auto& m = static_cast<ucontext_t*>(context)->uc_mcontext;
+#ifdef __PROSPERO__
+        const uintptr_t pc = uintptr_t(m.mc_rip), sp = uintptr_t(m.mc_rsp);
+        uintptr_t bp = uintptr_t(m.mc_rbp);
+#else
+        const uintptr_t pc = uintptr_t(m.gregs[REG_RIP]), sp = uintptr_t(m.gregs[REG_RSP]);
+        uintptr_t bp = uintptr_t(m.gregs[REG_RBP]);
+#endif
+        const uintptr_t end = title::StackEnd(sp);
+        int n = 0, game = InGame(pc);
+        g_look.pc[n++] = pc;
+        while (n < kMostFrames && end && bp >= sp && bp + 16 <= end && !(bp & 7)) {
+            const uintptr_t* frame = reinterpret_cast<const uintptr_t*>(bp);
+            if (!frame[1]) break;
+            game += InGame(frame[1]);
+            g_look.pc[n++] = frame[1] - 1;
+            if (frame[0] <= bp) break;
+            bp = frame[0];
+        }
+        // code without frame pointers was running: what on the stack looks like the game's return addresses
+        if (!game)
+            for (uintptr_t at = (sp + 7) & ~uintptr_t(7); n < kMostFrames && end && at + 8 <= end && at < sp + kMostLooked * 8; at += 8)
+                if (uintptr_t v = *reinterpret_cast<const uintptr_t*>(at); InGame(v)) g_look.pc[n++] = v - 1;
+        g_look.count = n;
+        g_look_state.store(3);
+    }
+    errno = saved;
+}
+
+// guest memory, 8 words a line, with what they point to one step on
+void Words(uint32_t va, uint32_t count, bool follow) {
+    const uint8_t* base = mem::Base();
+    for (uint32_t i = 0; i < count; i += 8) {
+        if (!mem::IsCommitted(va + i * 4) || !mem::IsCommitted(va + i * 4 + 31)) return;
+        uint32_t w[8];
+        std::memcpy(w, base + va + i * 4, sizeof(w));
+        Line("  %08X: %08X %08X %08X %08X %08X %08X %08X %08X\n", va + i * 4, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]);
+    }
+    if (!follow) return;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t p;
+        std::memcpy(&p, base + va + i * 4, 4);
+        if (p < 0x10000 || (p & 3) || !mem::IsCommitted(p)) continue;
+        Line(" at %08X:\n", va + i * 4);
+        Words(p, 64, false);
+    }
+}
+
+std::atomic<uint32_t> g_quiet{0};  // frames in a row with few draws, after many
+std::atomic<bool> g_busy{false};   // the 3D world has been drawn since the last report
+int g_reports = 0;
 
 void Handler(int sig, siginfo_t* info, void* context) {
     if (g_crashed.exchange(true)) return;  // SA_RESETHAND: the same fault again ends the title
@@ -101,6 +173,11 @@ void Install(const std::string& file, const X86FuncMapping* funcs) {
     sigemptyset(&a.sa_mask);
     int bad = 0;
     for (int s : kSignals) bad += sigaction(s, &a, nullptr) != 0;
+    struct sigaction ask {};
+    ask.sa_sigaction = AskHandler;
+    ask.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART;
+    sigemptyset(&ask.sa_mask);
+    bad += sigaction(kAsk, &ask, nullptr) != 0;
     LOGR("crash: faults go to %s, %zu functions, %d signals refused", g_path, g_funcs.size(), bad);
 }
 
@@ -111,6 +188,75 @@ void ThreadStack() {
     stack_t s{};
     s.ss_sp = decltype(s.ss_sp)(own = std::malloc(kSize)), s.ss_size = kSize;
     if (sigaltstack(&s, nullptr)) LOGW("crash: no stack for this thread's faults");
+}
+
+void Frame(uint32_t draws) {
+    constexpr uint32_t kWorld = 200, kScreen = 40;
+    if (draws > kWorld) g_busy = true;
+    if (draws < kScreen && g_busy) g_quiet++;
+    else g_quiet = 0;
+}
+
+void Watch() {
+    constexpr int kSeconds = 40, kMostReports = 6;
+    static int quiet = 0;
+    static uint32_t last = 0;
+    const uint32_t now = g_quiet;
+    quiet = now && now >= last ? quiet + 1 : 0;
+    last = now;
+    if (quiet < kSeconds || g_reports >= kMostReports) return;
+    g_busy = false, g_quiet = 0, quiet = 0, last = 0;
+    Stuck();
+}
+
+void Stuck() {
+    constexpr int kLooks = 60;
+    std::string path = g_path;
+    if (size_t at = path.rfind("_crash.txt"); at != path.npos) path.resize(at);
+    path += "_stuck.txt";
+    g_file = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (g_file < 0) return;
+    g_reports++;
+    LOGW("a loading screen has lasted 40 seconds: what the game is doing goes to %s", path.c_str());
+    Line("report %d\n", g_reports);
+    const uint64_t reads = kernel::g_disc_reads, bytes = kernel::g_disc_bytes;
+    int index = 0;
+    for (pthread_t t : title::Threads()) {
+        std::map<std::vector<uintptr_t>, int> seen;
+        int silent = 0;
+        for (int i = 0; i < kLooks && silent < 3; i++) {
+            g_look_state = 1;
+            if (pthread_kill(t, kAsk)) break;
+            int wait = 0;
+            while (g_look_state != 3 && wait++ < 100) ::usleep(1000);
+            int asked = 1;
+            if (g_look_state == 3) seen[{g_look.pc, g_look.pc + g_look.count}]++;
+            else if (g_look_state.compare_exchange_strong(asked, 0)) silent++;
+            ::usleep(7000);
+        }
+        std::vector<std::pair<int, const std::vector<uintptr_t>*>> most;
+        for (auto& [pcs, n] : seen) most.push_back({n, &pcs});
+        std::sort(most.begin(), most.end(), [](auto& a, auto& b) { return a.first > b.first; });
+        Line("thread %d: %zu different places%s\n", index++, most.size(), silent ? ", did not always answer" : "");
+        for (size_t i = 0; i < std::min<size_t>(most.size(), 12); i++) {
+            Line(" %d times\n", most[i].first);
+            for (size_t k = 0; k < most[i].second->size(); k++) Where(k ? "from" : "in", (*most[i].second)[k]);
+        }
+    }
+    Line("disc: %llu reads, %llu bytes before; %llu reads, %llu bytes during\n", (unsigned long long)reads, (unsigned long long)bytes,
+         (unsigned long long)(kernel::g_disc_reads - reads), (unsigned long long)(kernel::g_disc_bytes - bytes));
+    // what the game's loading manager uses: it, and what it waits for
+    if (mem::Base()) {
+        Words(0x0044DF80, 16, true);
+        Words(0x00491F80, 48, false);
+        Words(0x004879E0, 8, true);
+        Words(0x0048A9D0, 8, true);
+        Words(0x003D1E90, 8, true);
+    }
+    Line("end\n");
+    ::fsync(g_file);
+    ::close(g_file);
+    g_file = -1;
 }
 
 void Memory() {

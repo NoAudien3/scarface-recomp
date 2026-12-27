@@ -46,6 +46,12 @@ struct GuestThread {
 std::mutex g_lock;
 std::vector<GuestThread*> g_threads;
 
+struct Range {
+    std::atomic<uintptr_t> from{0}, to{0};
+};
+Range g_stacks[256];
+std::atomic<size_t> g_stack_count{0};
+
 void* RunThread(void* p) {
     auto* t = static_cast<GuestThread*>(p);
     crash::ThreadStack();
@@ -92,11 +98,29 @@ void* NewStack(size_t size) {
     int rc = ps5_shm_create(size, &ram);
     if (!rc) rc = ps5_vrange_reserve(size + kPage, nullptr, 0, &range);
     if (!rc) rc = ps5_shm_map(&ram, 0, size, static_cast<uint8_t*>(range) + kPage, kReadWrite, PS5_SHM_FIXED, &view);
-    if (!rc) return view;
+    if (!rc) {
+        if (size_t i = g_stack_count++; i < std::size(g_stacks))
+            g_stacks[i].from = reinterpret_cast<uintptr_t>(view), g_stacks[i].to = reinterpret_cast<uintptr_t>(view) + size;
+        return view;
+    }
     LOGE("title: no memory for a stack (%08X)", unsigned(rc));
     if (range) ps5_vrange_release(range, size + kPage);
     if (ram.bytes) ps5_shm_destroy(&ram);
     return nullptr;
+}
+
+uintptr_t StackEnd(uintptr_t at) {
+    for (size_t i = 0; i < std::min(g_stack_count.load(), std::size(g_stacks)); i++)
+        if (uintptr_t to = g_stacks[i].to; at < to && at >= g_stacks[i].from) return to;
+    return 0;
+}
+
+std::vector<pthread_t> Threads() {
+    std::lock_guard<std::mutex> lock(g_lock);
+    std::vector<pthread_t> all;
+    for (GuestThread* t : g_threads)
+        if (!t->ended.load()) all.push_back(t->thread);
+    return all;
 }
 
 bool StartThread(void* (*fn)(void*), void* arg) {

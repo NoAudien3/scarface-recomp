@@ -1,9 +1,12 @@
 #pragma once
 // What the port asks of the PS5 when it is an installed title (build.sh -t title) instead of a payload (title.cpp). A
 // title has little ordinary memory; the guest's memory and the stacks come from direct memory
+#include <pthread.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace title {
 
@@ -17,6 +20,11 @@ void UnmapGuest(uint64_t from, uint64_t to);
 void* NewStack(size_t size);
 // a detached thread on such a stack, which the next thread reuses once this one has ended
 bool StartThread(void* (*fn)(void*), void* arg);
+
+// where the NewStack stack holding this address ends, 0 when it is on none; safe in a signal handler
+uintptr_t StackEnd(uintptr_t at);
+// the threads StartThread made that still run
+std::vector<pthread_t> Threads();
 
 void Start();  // before anything else in main
 void Share(const std::string& dir);  // lets another program, the FTP server, read and change what is in a folder
