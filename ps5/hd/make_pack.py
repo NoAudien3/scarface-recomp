@@ -543,15 +543,30 @@ def folder_pictures(folder, ga, media, wanted):
     return out
 
 
-def grey(im, n=16):
-    a = np.asarray(im.convert("RGB").convert("L").resize((n, n), Image.BOX), dtype=float).reshape(-1)
+def grey(band, n):
+    a = np.asarray(band.resize((n, n), Image.BOX), dtype=float).reshape(-1)
     return a - a.mean()
 
 
-def alike(a, b):
-    x, y = grey(a), grey(b)
-    size = np.sqrt((x * x).sum() * (y * y).sum())
-    return 1.0 if size < 1e-6 else float((x * y).sum() / size)
+def alike(a, b, n=16):
+    """how much two pictures' shades, and their alpha, look the same: 1 for the same, about 0 for nothing in common; None
+    where there is nothing to compare"""
+    def one(x, y):
+        x, y = grey(x, n), grey(y, n)
+        size = np.sqrt((x * x).sum() * (y * y).sum())
+        return None if np.abs(x).max() < 2 or np.abs(y).max() < 2 else float((x * y).sum() / size)
+    return one(a.convert("RGB").convert("L"), b.convert("RGB").convert("L")), one(a.getchannel("A"), b.getchannel("A"))
+
+
+def upright(old, im):
+    """im the same way up as the disc's picture, or None when it is other art. The disc's begin with their bottom row;
+    a mod's may not, and a logo or a sign looks much the same either way when it is small"""
+    def fine(p):
+        return sum(v for v in alike(old, p, min(64, *old.size)) if v is not None)
+    im = max((im, turned(im)), key=fine)
+    shades, alpha = alike(old, im)
+    # one colour throughout: its shape is in the alpha
+    return im if (shades if shades is not None else 1.0 if alpha is None else alpha) > 0.8 else None
 
 
 def from_folder(job):
@@ -565,9 +580,10 @@ def from_folder(job):
             im = im.convert("RGBA")
         except Exception:
             continue
-        if im.width * im.height > (best.width * best.height if best else old.width * old.height) and alike(old, im) > 0.8:
-            best = im
+        if im.width * im.height > (best.width * best.height if best else old.width * old.height):
+            best = upright(old, im) or best
     if not best:
+        path.unlink(missing_ok=True)  # one an earlier version took
         return False
     if curve:
         r, g, b, a = best.split()

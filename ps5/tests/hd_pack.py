@@ -76,7 +76,17 @@ faces.append(("tutorial_analog_controller_R.tga", 128, 128, dds(M.turned(M.draw_
 font = [("page_0", 128, 64, dds(art(128, 64, 50, True), "DXT3")), ("page_1", 32, 32, dds(face("triangle"), "DXT5")),
         ("page_2", 32, 32, dds(M.turned(face("triangle")), "DXT5")), ("page_3", 32, 32, dds(art(32, 32, 77, True).rotate(90), "DXT5"))]
 wall, leaf, sign = art(64, 64, 20), art(64, 32, 30, True), art(128, 64, 40)
-world = [("wall.tga", 64, 64, dds(wall, "DXT1")), ("leaf.tga", 64, 32, dds(leaf, "DXT5")), ("sign.tga", 128, 64, dds(sign, None))]
+# a title: letters in one colour, their shape in the alpha, much the same upside down
+def title(k):
+    im = Image.new("RGBA", (128 * k, 64 * k), (200, 20, 40, 0))
+    d = M.ImageDraw.Draw(im)
+    for x in range(8, 120, 16):
+        d.rectangle([x * k, 16 * k, (x + 9) * k, 48 * k - 1], fill=(200, 20, 40, 255))
+        d.rectangle([(x + 3) * k, 18 * k, (x + 6) * k, 26 * k], fill=(200, 20, 40, 0))
+    return im
+
+
+world = [("title.tga", 128, 64, dds(M.turned(title(1)), "DXT5")), ("floor.tga", 64, 64, dds(M.turned(art(64, 64, 33)), "DXT1")), ("wall.tga", 64, 64, dds(wall, "DXT1")), ("leaf.tga", 64, 32, dds(leaf, "DXT5")), ("sign.tga", 128, 64, dds(sign, None))]
 iso([("cement.rcf", rcf.build_rcf([("art/hud.p3d", p3d(buttons + faces, font)), ("art/town.p3d", p3d(world + buttons[:1]))])), ("default.xbe", b"XBEH")], out / "game.iso")
 
 # an HD mod: a bigger wall in the PC's lighter tones, and other art under the sign's name
@@ -84,7 +94,8 @@ mod = out / "mod"
 mod.mkdir(exist_ok=True)
 light = art(256, 256, 20).point(lambda v: round(255 * (v / 255) ** (1 / 1.33)))
 png = lambda im: (lambda b: (im.save(b, "PNG"), b.getvalue())[1])(io.BytesIO())
-(mod / "town.p3d").write_bytes(p3d([("wall.tga", 256, 256, png(light)), ("sign.tga", 256, 128, png(art(256, 128, 40).transpose(Image.FLIP_LEFT_RIGHT).rotate(180)))]))
+(mod / "town.p3d").write_bytes(p3d([("wall.tga", 256, 256, png(light)), ("sign.tga", 256, 128, png(art(256, 128, 40).transpose(Image.FLIP_LEFT_RIGHT))),
+                                   ("title.tga", 512, 256, png(title(4))), ("floor.tga", 256, 256, png(art(256, 256, 33).point(lambda v: round(255 * (v / 255) ** (1 / 1.33)))))]))
 
 found, fonts = M.read_disc(out / "game.iso", ga, media)
 # the same disc as a whole dump: a DVD-video partition first
@@ -94,7 +105,7 @@ with open(out / "whole.iso", "wb") as f:
 assert M.read_disc(out / "whole.iso", ga, media)[0].keys() == found.keys(), "a whole disc dump reads the same"
 (out / "whole.iso").unlink()
 by_name = {v[0]: k for k, v in found.items()}
-assert len(found) == 25, len(found)  # the uncompressed one both with and without alpha
+assert len(found) == 27, len(found)  # the uncompressed one both with and without alpha
 assert {found[k][0] for k in fonts} == {"page_1", "page_2", "page_3"}
 M.KNOWN = {by_name["Ps2_ex.tga"]: "cross"}
 real = M.upscale
@@ -115,7 +126,7 @@ stale.write_bytes(b"old")
 sys.argv = ["make_pack.py", str(out / "game.iso"), "--pictures", str(mod), "--out", str(out / "textures")]
 M.main()
 pack = {int(p.stem.split("_")[1], 16): p for p in (out / "textures").rglob("*.dds")}
-assert len(pack) == 25 and not stale.exists(), len(pack)
+assert len(pack) == 27 and not stale.exists(), len(pack)
 # buttons are drawn in the order the old art was stored in: this disc's begin with the bottom row, page_2 does not
 for name, want in (("Ps2_triangle.tga", True), ("page_1", True), ("page_2", False), ("Ps2_l1.png", True), ("tutorial_analog_controller_R.tga", True)):
     p = pack[by_name[name]]
@@ -140,6 +151,11 @@ def compare(name, want, folder, limit):
 
 
 compare("wall.tga", wall, "pictures", 6)
+compare("floor.tga", M.turned(art(64, 64, 33)), "pictures", 6)
+a = [np.asarray(im.resize((128, 64), Image.BOX).getchannel("A"), float) for im in (Image.open(pack[by_name["title.tga"]]).convert("RGBA"), M.turned(title(1)), title(1))]
+assert pack[by_name["title.tga"]].parent.name == "pictures"
+print("  title.tga: off by %.1f, upside down by %.1f" % (np.abs(a[0] - a[1]).mean(), np.abs(a[0] - a[2]).mean()))
+assert np.abs(a[0] - a[1]).mean() * 2 < np.abs(a[0] - a[2]).mean(), "the title is the disc's way up"
 compare("leaf.tga", leaf, "upscaled", 8)
 compare("sign.tga", sign, "upscaled", 6)
 print("texture pack test passed")
