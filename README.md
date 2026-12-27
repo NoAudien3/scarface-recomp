@@ -19,7 +19,7 @@ Tested on one PS5 Pro (firmware 14.40, ShadowMountPlus). Other consoles and setu
 
 ## What you need
 
-- A PS5 that already runs homebrew, with ShadowMountPlus and a way to copy files to it, such as FTP
+- A Jailbroken PS5, with ShadowMountPlus and a way to copy files to it, such as FTP
 - Your own Xbox copy of the game as a disc image, called `scarface.iso`
 - A 64-bit PC with Windows 10 or 11, or Linux, and plenty of free disk space
 
