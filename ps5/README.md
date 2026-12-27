@@ -10,7 +10,7 @@ There are two builds:
 | `-t title` | a folder to install, started from the home screen | on the GPU, with a Vulkan driver linked in |
 | `-t ps5` (default) | an ELF for the console's ELF loader | on the CPU, far below full speed; for finding faults |
 
-**State:** the title runs the real game on a PS5 Pro at about 30 frames per second, with working saves. The payload has only
+**State:** the title runs the real game on a PS5 Pro at up to 60 frames per second, with working saves. The payload has only
 been built.
 
 Wounded characters get blood on their clothes, as in the PlayStation 2 release: the Xbox game counts the wounds but never
@@ -52,6 +52,12 @@ or folder named `30fps` in `/data/scarface` turns that off. The name and id are 
 The driver is [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan), a port of Mesa's RADV, with the platform layer of its
 payload SDK. Both are under the GPL (version 3 or later) in part, and `driver.sh` downloads them; nothing of them is in
 this repository.
+
+### PlayStation buttons and sharper textures
+
+`ps5/hd/make_pack.py /path/to/scarface.iso --buttons-only` draws PlayStation buttons for the prompts; without
+`--buttons-only` it also upscales the game's textures, which takes much longer. Copy `out/hd/textures` into
+`/data/scarface` on the console. The pack is made from the game's art, so do not share it either.
 
 ## Payload (Linux, or WSL on Windows)
 
@@ -102,7 +108,3 @@ Shared runtime changes: guest fibers outside Windows (`cpu/fibers.cpp`), 16 KB h
 `ps5/tests/run.sh` tests without the game: tiling, pad mapping, memory, booting a made up image that switches fibers,
 random shaders, and the Vulkan renderer's pictures against the CPU renderer's. With `PS5_VULKAN` set also the title: its
 memory and threads on a PC model of the console's calls, and that it links and packages.
-
-## Next
-
-- Build from the real game, then a first run on hardware.

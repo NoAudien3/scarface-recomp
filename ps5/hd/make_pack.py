@@ -346,12 +346,7 @@ def draw_pad(mark, n):
     for x in (30.5, 69.5):
         d.line([x * u, 34 * u, x * u, 38 * u], fill=colour, width=line)
     ring(50, 57, 1.8)
-    tips = {"L2": (24, 16.5, 1), "R2": (76, 16.5, 1), "L1": (24, 16.5, 1), "R1": (76, 16.5, 1)}
-    if mark in STICKS:  # look around: an arrow each way
-        x, y = (v * 100 for v in STICKS[mark])
-        for a, b in ((0, -1), (1, 0), (0, 1), (-1, 0)):
-            d.polygon([((x + a * k - b * w) * u, (y + b * k + a * w) * u) for k, w in
-                       ((8.2, 1.5), (11.5, 1.5), (11.5, 4.2), (16.5, 0), (11.5, -4.2), (11.5, -1.5), (8.2, -1.5))], fill=red)
+    tips = {"L2": (24, 16.5, 1), "R2": (76, 16.5, 1), "L1": (24, 16.5, 1), "R1": (76, 16.5, 1)}  # a stick is only lit: the tutorial says which way
     if mark in tips:
         x, y, way = tips[mark]
         d.polygon([(x * u, y * u), ((x - 4.5) * u, (y - 5.5 * way) * u), ((x + 4.5) * u, (y - 5.5 * way) * u)], fill=red)
