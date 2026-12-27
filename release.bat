@@ -24,7 +24,7 @@ del /q "%ARCHIVE%" 2>nul
 rd /s /q "%STAGE%" 2>nul
 mkdir "%STAGE%\assets" "%STAGE%\docs"
 copy /y "%OUT%\%GAME_EXE%.exe" "%STAGE%\" >nul
-copy /y README.md "%STAGE%\" >nul
+copy /y docs\PC-README.md "%STAGE%\README.md" >nul
 copy /y recomplauncher.json "%STAGE%\" >nul
 copy /y docs\controls.md "%STAGE%\docs\" >nul
 copy /y docs\debugging.md "%STAGE%\docs\" >nul

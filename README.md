@@ -1,166 +1,154 @@
-# Scarface: The World Is Yours — XBE Recomp
+# Scarface: The World Is Yours on PS5
 
-SAY HELLO TO MY LITTLE RECOMP!
+The original Xbox game, recompiled to run natively on a PS5 that can run homebrew. This is a fork of
+[efm-games/scarface-recomp](https://github.com/efm-games/scarface-recomp), which brought the game to Windows
+([its page](docs/PC-README.md)).
 
-<a href="https://recomplauncher.com/game/scarface-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+> [!IMPORTANT]
+> There is no ready-made game to download here. A finished build contains the game's own code, so everyone makes theirs
+> from their own Xbox copy. Please do not share your build, your disc image or the texture pack.
 
-An unofficial native 64-bit Windows port of the original Xbox version of *Scarface: The World Is Yours*, built with the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool.
+## What works
 
-The game's x86 code is statically recompiled ahead of time and the Xbox kernel/XDK APIs are implemented natively on Windows (Direct3D 12 renderer, XAudio2 audio). The result runs from the user's own copy of the Xbox game.
+- Runs on a PS5 Pro at up to 4K and 60 fps, with sound, controller and working saves
+- PlayStation button prompts, and a PS5 controller in the tutorial
+- Optional sharper textures, made from your own disc
+- Experimental: blood on wounded characters' clothes, which the Xbox version never drew
 
-> [!NOTE]
-> This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to play or build. The disc image is **not** part of this repository or its releases.
+Tested on one PS5 Pro (firmware 14.40, ShadowMountPlus). Other consoles and setups may work, but nobody has tried them yet.
 
-> [!NOTE]
-> This project was built with AI assistance using OpenCode and the Big Pickle agent. The AI helped with reverse-engineering analysis, implementation, documentation and release preparation under human direction and testing. No AI-generated game assets are included; see [AI assistance](#ai-assistance) for details.
+## What you need
 
-## Release
+- A PS5 that already runs homebrew, with ShadowMountPlus and a way to copy files to it, such as FTP
+- Your own Xbox copy of the game as a disc image, called `scarface.iso` below
+- A 64-bit PC with Windows 10 or 11, or Linux, and plenty of free disk space
 
-This is the `v1.3.2` release. The game boots from your own Xbox disc image, reaches the menus and is playable start to finish with a gamepad or with opt-in keyboard and mouse controls. See [Known issues](#known-issues) for the remaining rough edges.
+## Tutorial
 
-### What's new in v1.3.2
+Every grey box is pasted into the Ubuntu window. On Linux, skip step 1.
 
-- **RecompLauncher setup step.** A windowless `--prepare` mode builds the game's code during setup, with progress lines, a nonzero exit on failure and a `Scarface.dll` completion marker. Starting without the launcher still works exactly as before.
-- **Correct Xbox image detection.** The RecompLauncher manifest now checks for `default.xbe` in XDVDFS images instead of ISO-9660, so a trimmed Xbox `.xiso` game partition is accepted without extracting it. Extracted folders remain supported.
-- **Known-good dump metadata.** The manifest lists the Redump USA/Europe full-DVD entry for the verified-dump check. A trimmed game-partition image will not match that full-disc hash.
-- No gameplay, graphics or save-format changes from v1.3.1.
+### 1. Install Ubuntu on Windows
 
-### What's new in v1.3.1
+Open **PowerShell** as administrator, run this, and restart the PC if it asks:
 
-- **Save manager overhaul.** One four-row table shows all four in-game profiles, with **Import From File** and **Import From Folder** on empty rows. Source detection is automatic for Xbox folders, raw PC/PS2 saves, CodeBreaker `.cbs`, Max Drive `.max`, SharkPort/X-Port `.sps`/`.xps`, EMS `.psu` and virtual-memory-card `.zip` archives. Imports target an explicit profile and no prepared Xbox profile is needed.
-- **PS2 conversion is more complete.** The fourth profile id is supported, and the 332-variable CodeBreaker save that crashed after "Profile loads successfully" now imports and loads correctly.
-- **Safer in-game options.** The Saves tab remains in the F1 overlay, but shows a warning and disables import, open and delete while the game is running. The pre-game launcher can still manage saves.
-- Command-line import now requires an explicit `--save-slot 1|2|3|4`, and occupied profiles are rejected.
+```powershell
+wsl --install -d Ubuntu-24.04
+```
 
-### What's new in v1.3.0
+Then open **Ubuntu** from the Start menu and choose a user name and password. The password stays invisible while you type.
 
-- **Gamepad is now the default.** Keyboard and mouse are opt-in. The Controls tab in the launcher and the F1 overlay now includes a **Keyboard to Xbox pad bindings** screen: each key or mouse button sends one fixed Xbox pad control, the game keeps its own context-sensitive handling, and mouse look always drives the right stick. Bindings are saved in `settings.toml`; older keyboard settings files keep keyboard enabled.
-- **Multi-monitor cursor fix.** The pointer is clipped to the game window while playing, so it cannot leave the window and click another monitor, which previously stopped mouse look. The clip is released for menus, the overlay and minimize.
-- **Experimental options are clearer and off by default.** The GTA-style gamepad preset and PC key prompts are labelled experimental. Key prompts now follow the current bindings instead of a fixed PC-manual table, and the original controller glyphs remain the default.
-- No gameplay, graphics or save-format changes. RecompLauncher support from v1.2.1 remains.
+### 2. Install the tools
 
-### What's new in v1.2.1
+```bash
+sudo apt update
+sudo apt install -y git curl make cmake build-essential clang lld clang-18 lld-18 llvm-18-dev libclang-18-dev \
+  libclang-cpp18-dev libclc-18-dev libclang-rt-18-dev libllvmspirvlib-18-dev llvm-spirv-18 spirv-tools \
+  glslang-tools bison flex ninja-build python3-mako python3-yaml python3-pil python3-numpy rsync unzip wget \
+  pkg-config pipx bsdextrautils
+pipx install meson
+pipx ensurepath
+```
 
-- Added [RecompLauncher](https://recomplauncher.com/game/scarface-recomp) support. The archive now ships a `recomplauncher.json` manifest, so the launcher can set up your own copy of the game, show display and control settings on the game's page, and start the recomp directly. Playing without the launcher is unchanged.
+On Ubuntu 26.04 also run `sudo apt install -y spirv-tools-dev`. Then **close the Ubuntu window and open it again**.
 
-### What's new in v1.2.0
+### 3. Download the port and build the graphics driver
 
-- Fixed the first-mission lighting/texture flash at Tony's mansion. The world now keeps its normal diffuse lighting during the effect instead of drawing the raw unlit texture. The diagnosis and fix are in [docs/PROJECT-NOTES.md](docs/PROJECT-NOTES.md).
+You do this once. It is quiet for a long time, so leave the window open.
 
-Earlier work is described in the v1.1.1 release notes (PC/PS2 save conversion and tutorial prompts) and [docs/hud-glyphs-hotkeys.md](docs/hud-glyphs-hotkeys.md) (HUD key prompts).
+```bash
+git clone https://github.com/NoAudien3/scarface-recomp ~/scarface-recomp
+cd ~/scarface-recomp
+ps5/driver.sh ~/ps5vulkan
+```
 
-## Installation
+It is done when the last line starts with `export PS5_VULKAN=`.
 
-1. Download `Scarface-v1.3.2-Windows-x64.zip` from the [Releases](https://github.com/efm-games/scarface-recomp/releases) page and extract it anywhere. The archive contains no game data.
-2. Run `Scarface.exe`.
-3. Click **Browse for the disc image...** and pick your Xbox `.iso`/`.xiso` (a whole-disc dump also works), or **Use an extracted folder...** and pick the folder that holds `default.xbe`. The launcher remembers the path.
-4. Click **Play (A)** or press gamepad **A**. The first start compiles the game's code for your PC once with the bundled recompiler and Clang; it takes a few minutes and about 1 GB of free disk space. Every later start goes straight into the game.
+### 4. Build the game
 
-With [RecompLauncher](https://recomplauncher.com/game/scarface-recomp), the setup screen handles the copy selection and builds the game's code without a window: add your disc image or folder on the game's page, let setup finish, then press Play. Settings are available there too.
+Put `scarface.iso` in your Windows Downloads folder. In the second line, change `YOURNAME` to your Windows user name:
 
-The executable checks the game's `default.xbe` SHA-1 (`9367786d1b3bc9b35208a29a7ddca29487af0f5d`). If your image is a different release, the launcher warns you and lets you try it anyway.
+```bash
+cd ~/scarface-recomp
+ISO=/mnt/c/Users/YOURNAME/Downloads/scarface.iso
+export PS5_VULKAN=~/ps5vulkan/PS5_Vulkan
+ps5/build.sh -t title -g "$ISO"
+```
 
-Settings are written to `settings.toml` beside the executable. Press **F1** in game to open the same options and controls the launcher offers.
+It is done when it says `built` and a path ending in `PPSA77381`.
 
-## Requirements
+### 5. Make the PlayStation buttons
 
-- Windows 10 or 11, 64-bit.
-- A GPU with Direct3D 12 support (feature level 11.0). The included Direct3D 12 driver is the only renderer.
-- Your own copy of the Xbox release of the game. A game-partition `.xiso`, a whole-disc image, or extracted files all work.
-- ~1 GB of free disk space for the generated code beside the executable, plus space for saves.
+In the same window:
 
-The Visual C++ runtime is included in the release archive; nothing else needs to be installed.
+```bash
+python3 ps5/hd/make_pack.py "$ISO" --buttons-only
+```
+
+For sharper textures too, run it again without `--buttons-only`. That takes much longer; you can stop it and carry on later.
+
+### 6. Copy everything to the PS5
+
+These two lines open the folders in Windows:
+
+```bash
+(cd ~/scarface-recomp/out/title && explorer.exe .)
+(cd ~/scarface-recomp/out/hd && explorer.exe .)
+```
+
+| Copy this | To this place on the PS5 |
+| --- | --- |
+| the folder `PPSA77381` | `/data/homebrew/PPSA77381` |
+| the folder `textures` | `/data/scarface/textures` |
+| your `scarface.iso`, renamed to `game.iso` | `/data/scarface/game.iso` |
+
+Use the same disc image you built with, and let it finish copying.
+
+### 7. Play
+
+Load your homebrew setup and ShadowMountPlus, then start **Scarface recompiled** from the home screen.
 
 ## Controls
 
-A gamepad is the default. Xbox, PlayStation and Switch controllers are detected automatically, with hot plugging and rumble. Keyboard and mouse are opt-in: turn on **Keyboard and mouse (opt-in)** in the launcher, the F1 options or `settings.toml`, then use the **Keyboard to Xbox pad bindings** screen in the Controls tab to change keys.
+The Xbox buttons are on the matching PlayStation ones: cross is A, circle B, square X, triangle Y. L1 is white, R1 black, L2 and
+R2 the triggers, Options is Start and the touch pad is Back.
 
-The keyboard layer does not reinterpret keys for each screen. Each key sends one fixed Xbox pad control, and the game decides what that control means in a menu, on foot or in a vehicle. Mouse look always drives the right stick. This is the safest layout because the game keeps its own context-sensitive input handling.
+## When something goes wrong
 
-| Xbox pad control | Default key | Typical use |
-| --- | --- | --- |
-| Left stick | W/A/S/D | Move / steer |
-| Right stick | Mouse | Look / camera |
-| D-pad | Arrow keys | Weapon selection and menus |
-| A | Space | Confirm, sprint, accelerate |
-| B | T | Back, taunt, handbrake |
-| X | R | Reload, brake |
-| Y | E | Interact, enter or exit a vehicle |
-| LB / RB | Tab / F | SAT phone / alternate fire, look back |
-| LT / RT | Caps Lock / Left click | Lock-on / fire |
-| L3 / R3 | Left Ctrl / C | Crouch / recentre or change camera |
-| Back / Start | Backspace / Esc | Back / pause |
+| Problem | What to do |
+| --- | --- |
+| `ps5/build.sh: No such file or directory` | You are in the wrong folder: run `cd ~/scarface-recomp` first |
+| `set PS5_VULKAN to the PS5_Vulkan folder` | Run `export PS5_VULKAN=~/ps5vulkan/PS5_Vulkan`, needed in every new window. If it still says so, step 3 did not finish |
+| `clang and LLVM 18 are missing` | Run step 2 again and look for errors in it |
+| `spirv-tools found: NO` | `sudo apt install -y spirv-tools-dev` |
+| The driver build stopped half-way | Run `ps5/driver.sh ~/ps5vulkan` again; it keeps what it downloaded |
+| `... is not a disc image this can read` | The image is damaged or is not an Xbox disc |
+| You cannot find what was built | It is inside Ubuntu, not in a Windows folder: use the lines in step 6 |
+| The game does not start | Your release may differ. `bash ps5/check_release.sh out/title/default.xbe` tells. Also check that `game.iso` is the image you built with |
+| 60 fps causes trouble | Make an empty folder `/data/scarface/30fps` on the PS5 for the original speed |
 
-Click a pad control in the binding screen and press a key or mouse button to rebind it; Esc cancels, and each row has a reset. Bindings are saved in `settings.toml` under `[keybindings]`. Existing keyboard settings files keep keyboard enabled and their old sensitivity values.
+To try your console without the game, run `ps5/build.sh -t check` and copy `out/check/PPSA77382` to `/data/homebrew`. It tests
+the graphics, sound and controller.
 
-The GTA-style gamepad preset and PC key prompts are **experimental** and off by default; see [Features](#features). See [docs/controls.md](docs/controls.md) for more detail.
+Still stuck? The logs are in `/data/scarface/logs`, saves in `/data/scarface/hdd`. Technical details are in
+[ps5/README.md](ps5/README.md).
 
-Mouse sensitivity X and Y are separate options, along with Y inversion. The old single `kbm_sensitivity` value is migrated to both axes.
+## Updating
 
-## Features
+```bash
+cd ~/scarface-recomp
+git pull
+```
 
-### Display
-- Windowed, borderless and fullscreen modes, resolution choice, internal render scale, anisotropic filtering, optional FXAA antialiasing, FPS cap, vsync and an optional FPS counter, from the launcher, the F1 overlay or `settings.toml`.
-- Experimental 60 fps mode (off by default) that skips the game's own 30 Hz wait; see [docs/experimental-fps.md](docs/experimental-fps.md).
-- Widescreen output.
-
-### Graphics
-- Native Direct3D 12 renderer translating the Xbox's Direct3D 8 pipeline, vertex programs and pixel combiners to HLSL.
-- Optional replacement textures and texture dumping.
-
-### Audio
-- DirectSound mixed in software through XAudio2, including Xbox ADPCM.
-
-### Controller and keyboard/mouse
-- Gamepad first: Xbox, PlayStation and Switch controllers through SDL3, with hot plugging and rumble.
-- Keyboard and mouse are opt-in. The Controls tab maps each key or mouse button to a fixed Xbox pad control, with a reset for each row and a full reset; mouse look drives the right stick. This avoids the ambiguity of reinterpreting a key for each game context.
-- **Experimental:** HUD key prompts (off by default) replace pad glyphs with the key bound to that pad control. They still depend on the game's context-sensitive prompt text and can occasionally be misleading; touching a controller restores the original glyphs. The music library snapshots the active input when its page opens.
-- **Experimental:** the GTA-style gamepad preset (RT accelerate, LT brake) is off by default and remaps only a physical pad while driving. Original Xbox controls remain the default.
-
-### Launcher, options and saves
-- Launcher with a disc image picker, an extracted-folder picker, display/input options, the keyboard-to-Xbox binding screen, the intro-skip toggle and an **Unlock all cheats** option that makes every pause-menu cheat code selectable from a new game (effects are still chosen manually). Gamepad **A** activates the **Play (A)** button just like the ready screen's Start (A) button.
-- In-game options overlay (**F1**) covering display, the same controls and binding screen, advanced rendering and game settings.
-- Save manager that keeps the game's Xbox-format saves in `hdd\E\UDATA\5655003F` beside the executable. One four-row table shows all in-game profiles: empty rows offer **Import From File** and **Import From Folder**, while occupied rows offer open and delete. The source type is auto-detected: original Xbox folders, raw PC/PS2 saves, CodeBreaker `.cbs`, Max Drive `.max`, SharkPort/X-Port `.sps`/`.xps`, EMS `.psu`, and virtual-memory-card `.zip` archives. Xbox saves are rebound and re-signed to the chosen profile; PC or PS2 saves are converted into it without needing an existing Xbox profile. All four rows use the game's own save slots, including the fourth id confirmed from a game-created save. There is no first-free-profile fallback. Save-manager commands are disabled in the in-game overlay; the pre-game launcher can manage saves.
-- Screenshots with **F2**, saved as BMP files in `screenshots` beside the executable.
-- Optional intro skip (off by default), crash dumps and log files.
-- Frame and state captures with **F2**/**F3** and the debug variables in [docs/debugging.md](docs/debugging.md).
-- History of the fixed white UI panel bug in [docs/white-ui-panels.md](docs/white-ui-panels.md).
-- Technical notes on HUD glyphs and key prompts in [docs/hud-glyphs-hotkeys.md](docs/hud-glyphs-hotkeys.md).
-- Project notes on the first-mission lighting investigation and the DLSS decision in [docs/PROJECT-NOTES.md](docs/PROJECT-NOTES.md).
-
-## Known issues
-
-- Texture pop-in during play.
-- Experimental PC key prompts follow the game's context-sensitive prompt text, so a prompt can still name the wrong action; controller glyphs remain the default.
-- Save import and conversion are new; back up unusual save folders before importing or converting.
-- Not every Xbox feature has been exercised.
-
-## Building
-
-### 1. Requirements
-- Windows 10/11 64-bit
-- Visual Studio 2022 with **Desktop development with C++**
-- Clang/LLVM with `clang++` and `lld-link` on `PATH`
-- CMake 3.25+, Ninja and Git on `PATH`
-
-### 2. Game files
-Put the Xbox version's `default.xbe` in `assets` with its data folders beside it, or put the `.iso` there and extract `default.xbe` from it for the build.
-
-### 3. Build
-Run `build.bat`. The first build recompiles the game and takes a while; the executable is written to `out\build\release`.
-
-`release.bat` builds the same executable and packages a release archive (executable, empty `assets` folder, compiler, runtime DLLs, this README, `recomplauncher.json` and the controls page) using Windows' built-in `tar`.
-
-The XBE used for the build must be the same release as the one in the image you run: the executable checks its SHA-1.
-
-## AI assistance
-
-This project was developed with AI assistance using OpenCode and the Big Pickle agent. The AI helped with reverse-engineering analysis, native runtime, renderer and input work, documentation, build and release preparation, and testing support. The maintainer directed the work, made the design decisions, integrated the changes and playtested the result. No AI-generated art, music, sound effects or placeholder game assets are included; the game uses the original Xbox assets supplied by the player.
+Then do steps 4 to 6 again. The driver and the disc image stay as they are, and so do your saves.
 
 ## Credits
 
-- [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) — recompiler, runtime and build system.
-- [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) — overridable function layout and instruction hooks.
-- [Zydis](https://github.com/zyantific/zydis), [toml++](https://github.com/marzer/tomlplusplus), [Dear ImGui](https://github.com/ocornut/imgui) and [SDL](https://github.com/libsdl-org/SDL).
+- [efm-games/scarface-recomp](https://github.com/efm-games/scarface-recomp): the Windows port this is built on
+- [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp): recompiler and runtime
+- [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) by mihawk-99: the PS5's graphics driver
+- [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk): the tools that build for the PS5
+- [Scarface File Explorer](https://github.com/scarface-decomp/scarface-file-explorer): reads the disc for the texture pack
+- The port was written with AI assistance (Claude), and tested on a console by NoAudien3
 
-*Scarface: The World Is Yours* is a trademark of its respective owners. This is a non-commercial fan project and is not affiliated with or endorsed by them.
+*Scarface: The World Is Yours* is a trademark of its respective owners. This is a non-commercial fan project and is not
+affiliated with or endorsed by them.
