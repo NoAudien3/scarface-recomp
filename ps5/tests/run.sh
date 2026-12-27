@@ -32,6 +32,14 @@ for scale in 1 2.25; do
         { grep -v '^ok' "$O/run/vulkan$scale.txt" | tail -20; exit 1; }
 done
 echo "Vulkan renderer tests passed"
+# the title that tries out a console, on Linux with the harness's sound and controller
+clang++ $V -I"$R/src" -I"$O/vulkan/generated/game" -c "$R/ps5/tests/check.cpp" -o "$O/check.o"
+clang++ "$O/check.o" $(ls "$VO"/*.o | grep -v main_test) $GLSL -ldl -lpthread -o "$O/check_linux"
+mkdir -p "$O/check_run/game"; cp "$O/test.xbe" "$O/check_run/game/default.xbe"
+(cd "$O/check_run"; XBE_VK_OFFSCREEN=1 XBE_VK_DEBUG=2 XBE_CHECK_FRAMES=60 timeout 60 "$O/check_linux" . > "$O/check.txt" 2>&1) ||
+    { tail -20 "$O/check.txt"; exit 1; }
+! grep -i 'validation' "$O/check.txt" | grep -i error || exit 1
+echo "console check passed"
 if [ -n "$PS5_VULKAN" ]; then
     # the title's memory and threads on the SDK fork's PC model of the console's calls, then the title itself
     P=$O/platform; rm -rf "$P"; mkdir -p "$P"
@@ -44,5 +52,6 @@ if [ -n "$PS5_VULKAN" ]; then
         "$R/ps5/title.cpp" "$R/sdk/runtime/kernel/memory.cpp" "$R/sdk/runtime/core/log.cpp" "$P"/*.o -lpthread -o "$O/title_test"
     "$O/title_test" 2> /dev/null
     "$R/ps5/build.sh" -t title -g "$O/test.xbe" -o "$O/title" | tail -1
+    "$R/ps5/build.sh" -t check -o "$O/check" | tail -1
 fi
 [ -z "$PS5_PAYLOAD_SDK" ] || "$R/ps5/build.sh" -g "$O/test.xbe" -o "$O/ps5" | tail -1

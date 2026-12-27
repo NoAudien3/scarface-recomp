@@ -36,6 +36,10 @@ nothing in `/data/scarface`. Do not add game files to this repository.
 5. The console has to be set up for fake-signed titles, and something there has to register the folder, such as
    ShadowMountPlus. Then start "Scarface recompiled" from the home screen.
 
+To try the console first, without the game: `ps5/build.sh -t check` makes `out/check/PPSA99472`, "Scarface port check",
+from a made up image. Installed the same way, it tests memory, threads, the GPU driver, sound and the controller, says on
+screen how each went, and logs to `/data/scarface/check`.
+
 Logs are in `/data/scarface/logs`, saves in `/data/scarface/hdd`; if the title cannot write there, both are in its own
 folder. The name and id are in `ps5/title/param.json`; the icon is drawn by `ps5/title/icon.py`.
 

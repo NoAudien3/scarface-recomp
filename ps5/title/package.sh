@@ -43,7 +43,7 @@ MISSING=$(comm -23 <("$NM" -D --undefined-only "$W/title.pie.elf" | awk '$1 == "
 mkdir -p "$APP/sce_sys" "$APP/sce_module"
 "$TOOL" self --sign --in "$W/eboot.elf" --out "$APP/eboot.bin" --magic 0x1D3D154F
 "$TOOL" self --inspect --file "$APP/eboot.bin" > /dev/null
-cp "$HERE/param.json" "$APP/sce_sys/param.json"
+cp "${PARAM:-$HERE/param.json}" "$APP/sce_sys/param.json"
 python3 "$HERE/icon.py" "$APP/sce_sys/icon0.png"
 (cd "$V/runtime" && sha256sum --check --strict --quiet libc.prx.sha256)
 cp "$V/runtime/libc.prx" "$APP/sce_module/libc.prx"

@@ -1,7 +1,8 @@
 #!/bin/bash
 # build.sh: recompiles the player's own game and builds it for the PS5, on Linux with clang
 #   -g game: default.xbe or an Xbox disc image (.iso)   -o out folder (out/ps5)
-#   -t target: ps5 (default), a payload; title, an installed title with the GPU renderer; or linux, the headless harness
+#   -t target: ps5 (default), a payload; title, an installed title with the GPU renderer; check, a title that tries out
+#      a console and needs no game; or linux, the headless harness
 #   -c config (config/game.toml)   -r renderer for linux: cpu (default) or vulkan
 # env: PS5_PAYLOAD_SDK (https://github.com/ps5-payload-dev/sdk/releases) for ps5, PS5_VULKAN (driver.sh) for title,
 #   JOBS (nproc), GENOPT (-O2)
@@ -11,10 +12,16 @@ T=ps5; GPU=cpu
 while getopts g:o:t:c:r: opt; do
     case $opt in
         g) GAME=$OPTARG ;; o) OUT=$OPTARG ;; t) T=$OPTARG ;; c) CFG=$OPTARG ;; r) GPU=$OPTARG ;;
-        *) sed -n 2,9p "$0"; exit 2 ;;
+        *) sed -n 2,10p "$0"; exit 2 ;;
     esac
 done
-[ -f "$GAME" ] || { sed -n 2,9p "$0"; exit 2; }
+MAIN=main
+# a title without the game, to try a console with: its image is made up
+if [ "$T" = check ]; then
+    H=$(dirname "$(realpath "$0")"); T=title; MAIN=tests/check; OUT=${OUT:-$H/../out/check}; mkdir -p "$OUT"; GAME=$OUT/check.xbe
+    python3 "$H/tests/mkxbe.py" "$H/../config/game.toml" "$H/../src/game/hooks.cpp" "$GAME"
+fi
+[ -f "$GAME" ] || { sed -n 2,10p "$0"; exit 2; }
 R=$(dirname "$(dirname "$(realpath "$0")")"); GAME=$(realpath "$GAME"); CFG=$(realpath "${CFG:-$R/config/game.toml}")
 OUT=${OUT:-$R/out/$T}; mkdir -p "$OUT"; OUT=$(realpath "$OUT"); JOBS=${JOBS:-$(nproc)}; GENOPT=${GENOPT:--O2}
 case $T in
@@ -104,7 +111,7 @@ elif [ "$T" = title ]; then
     # frame pointers: the console's crash reports walk them
     BASE="$BASE -fno-omit-frame-pointer -ffunction-sections -fdata-sections"
     HOST="$HOST -fno-omit-frame-pointer -ffunction-sections -fdata-sections -DXBE_HOST_EXE_DIR -DXBE_PS5_TITLE -I$R/ps5"
-    SRC="$SRC $(ls "$R"/ps5/{main,title,audio,pad}.cpp) $DRAW"
+    SRC="$SRC $(ls "$R"/ps5/{"$MAIN",title,audio,pad}.cpp) $DRAW"
 else
     SRC="$SRC $(ls "$R"/sdk/harness/{main_test,null_audio,pad_script}.cpp) $DRAW"
     LIBS=-lpthread
@@ -122,8 +129,14 @@ export CXX O NEW GNEW HOST GENFLAGS="$BASE $GENOPT -g0 -w -I$RT -I$GEN"
     $CXX $f -c "$1" -o "$o.tmp" && mv "$o.tmp" "$o"'
 OBJS=$( (ls "$GEN"/x86_*.cpp; echo "$SRC") | tr ' ' '\n' | grep . | while read -r f; do echo "$O/$(basename "$(dirname "$f")")_$(basename "$f" .cpp).o"; done)
 if [ "$T" = title ]; then
-    APP=$OUT/$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["titleId"])' "$R/ps5/title/param.json")
+    export PARAM=$R/ps5/title/param.json
+    if [ $MAIN != main ]; then
+        PARAM=$OUT/param.json
+        sed 's/99471/99472/g; s/Scarface recompiled/Scarface port check/' "$R/ps5/title/param.json" > "$PARAM"
+    fi
+    APP=$OUT/$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["titleId"])' "$PARAM")
     bash "$R/ps5/title/package.sh" "$APP" "$OUT/link" $OBJS $DRAWLIBS
+    [ $MAIN = main ] || { mkdir -p "$APP/game"; cp "$GAME" "$APP/game/default.xbe"; }
     echo "built $APP"
     exit
 fi
