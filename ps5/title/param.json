@@ -5,9 +5,9 @@
   "attribute": 0,
   "attribute2": 0,
   "attribute3": 0,
-  "conceptId": "99471",
+  "conceptId": "77381",
   "contentBadgeType": 1,
-  "contentId": "UP9000-PPSA99471_00-SCARFACERECOMP00",
+  "contentId": "UP9000-PPSA77381_00-SCARFACERECOMP00",
   "contentVersion": "01.000.000",
   "downloadDataSize": 256,
   "gameIntent": { "permittedIntents": [ { "intentType": "launchActivity" } ] },
@@ -20,6 +20,6 @@
   "pubtools": { "creationDate": "2026-12-27 00:00:00", "loudnessSnd0": "-28.00", "toolVersion": "2.00" },
   "requiredSystemSoftwareVersion": "0x0000000000000000",
   "sdkVersion": "0x0000000000000000",
-  "titleId": "PPSA99471",
+  "titleId": "PPSA77381",
   "versionFileUri": ""
 }

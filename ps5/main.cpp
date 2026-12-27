@@ -1,6 +1,7 @@
 // PS5 host: runs the player's own copy, an extracted game folder or a disc image, from /data/scarface, or as an
 // installed title also from its own folder
 //   /data/scarface/game/default.xbe with its data folders, or /data/scarface/game.iso
+//   /data/scarface/30fps, a file or folder with anything in it or nothing, keeps the title to the console's 30 fps
 //   /data/scarface/logs and /data/scarface/hdd (saves) are made here
 #include <unistd.h>
 
@@ -101,6 +102,9 @@ int main() {
 #ifdef XBE_PS5_TITLE
     title::Share((Home() / "logs").string());
     title::Share((Home() / "hdd").string());
+    // 60 fps unless there is a file or folder named 30fps beside the game
+    app::Get().experimental_60fps = !std::filesystem::exists(Home() / "30fps", ec);
+    LOGR("frame rate: up to %d fps", app::Get().experimental_60fps ? 60 : 30);
 #endif
     std::vector<uint8_t> xbe = LoadXbe();
     if (xbe.empty()) return Fail("no game found. Copy it to /data/scarface/game.iso");

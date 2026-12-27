@@ -27,8 +27,8 @@ def text(s):
     return bytes([len(b)]) + b
 
 
-def p3d(pictures):
-    body = b""
+def p3d(pictures, font=()):
+    body = chunk(0x22000, text("hud") + bytes(24), p3d(font)[12:]) if font else b""
     for name, w, h, data in pictures:
         image = chunk(0x19001, text(name) + struct.pack("<7I", 14000, w, h, 32, 0, 1, 8), chunk(0x19002, struct.pack("<I", len(data)) + data))
         body += chunk(0x19000, text(name) + struct.pack("<4I", 14000, w, h, 32), image)
@@ -68,9 +68,14 @@ ga, media = M.explorer()
 import rcf
 buttons = [(n, 32, 32, dds(art(32, 32, i, True), "DXT3")) for i, n in enumerate(["Ps2_ex.tga", "Ps2_circle.tga", "Ps2_square.tga", "Ps2_trangle.tga",
            "Ps2_start.tga", "Ps2_select.tga", "Ps2_L1.tga", "Ps2_L2.tga", "Ps2_L3.tga", "Ps2_R1.tga", "Ps2_R2.tga", "Ps2_R3.tga", "Ps2_dpad.tga"])]
+# a prompt font: a letter page, copies of two buttons (one stored the other way up) and an icon nobody knows
+face = lambda kind: M.turned(M.draw_button(kind, 128)).resize((32, 32), Image.LANCZOS)
+faces = [(n, 32, 32, dds(face(k), "DXT3")) for n, k in (("Ps2_x.tga", "cross"), ("Ps2_triangle.tga", "triangle"), ("Ps2_l1.png", "L2"))]
+font = [("page_0", 128, 64, dds(art(128, 64, 50, True), "DXT3")), ("page_1", 32, 32, dds(face("triangle"), "DXT5")),
+        ("page_2", 32, 32, dds(M.turned(face("triangle")), "DXT5")), ("page_3", 32, 32, dds(art(32, 32, 77, True).rotate(90), "DXT5"))]
 wall, leaf, sign = art(64, 64, 20), art(64, 32, 30, True), art(128, 64, 40)
 world = [("wall.tga", 64, 64, dds(wall, "DXT1")), ("leaf.tga", 64, 32, dds(leaf, "DXT5")), ("sign.tga", 128, 64, dds(sign, None))]
-iso([("cement.rcf", rcf.build_rcf([("art/hud.p3d", p3d(buttons)), ("art/town.p3d", p3d(world + buttons[:1]))])), ("default.xbe", b"XBEH")], out / "game.iso")
+iso([("cement.rcf", rcf.build_rcf([("art/hud.p3d", p3d(buttons + faces, font)), ("art/town.p3d", p3d(world + buttons[:1]))])), ("default.xbe", b"XBEH")], out / "game.iso")
 
 # an HD mod: a bigger wall in the PC's lighter tones, and other art under the sign's name
 mod = out / "mod"
@@ -79,16 +84,17 @@ light = art(256, 256, 20).point(lambda v: round(255 * (v / 255) ** (1 / 1.33)))
 png = lambda im: (lambda b: (im.save(b, "PNG"), b.getvalue())[1])(io.BytesIO())
 (mod / "town.p3d").write_bytes(p3d([("wall.tga", 256, 256, png(light)), ("sign.tga", 256, 128, png(art(256, 128, 40).transpose(Image.FLIP_LEFT_RIGHT).rotate(180)))]))
 
-found = M.read_disc(out / "game.iso", ga, media)
+found, fonts = M.read_disc(out / "game.iso", ga, media)
 # the same disc as a whole dump: a DVD-video partition first
 with open(out / "whole.iso", "wb") as f:
     f.seek(16 * 2048), f.write(b"\x01CD001\x01")
     f.seek(0x18300000), f.write((out / "game.iso").read_bytes())
-assert M.read_disc(out / "whole.iso", ga, media).keys() == found.keys(), "a whole disc dump reads the same"
+assert M.read_disc(out / "whole.iso", ga, media)[0].keys() == found.keys(), "a whole disc dump reads the same"
 (out / "whole.iso").unlink()
 by_name = {v[0]: k for k, v in found.items()}
-assert len(found) == 17, len(found)  # the uncompressed one both with and without alpha
-M.KNOWN = {by_name["Ps2_ex.tga"]}
+assert len(found) == 24, len(found)  # the uncompressed one both with and without alpha
+assert {found[k][0] for k in fonts} == {"page_1", "page_2", "page_3"}
+M.KNOWN = {by_name["Ps2_ex.tga"]: "cross"}
 real = M.upscale
 
 
@@ -101,10 +107,24 @@ def upscale(todo, pool, cap, gpu):  # the pictures the program would be given, e
 
 
 M.upscale = upscale
+stale = out / "textures/replacement/upscaled" / f"32x32_{by_name['page_1']:016x}_page-1.dds"  # from before it was known
+stale.parent.mkdir(parents=True, exist_ok=True)
+stale.write_bytes(b"old")
 sys.argv = ["make_pack.py", str(out / "game.iso"), "--pictures", str(mod), "--out", str(out / "textures")]
 M.main()
 pack = {int(p.stem.split("_")[1], 16): p for p in (out / "textures").rglob("*.dds")}
-assert len(pack) == 17, len(pack)
+assert len(pack) == 24 and not stale.exists(), len(pack)
+# buttons are drawn in the order the old art was stored in: this disc's begin with the bottom row, page_2 does not
+for name, want in (("Ps2_triangle.tga", True), ("page_1", True), ("page_2", False), ("Ps2_l1.png", True)):
+    p = pack[by_name[name]]
+    assert p.parent.name == "buttons", (name, p)
+    got = Image.open(p).convert("RGBA")
+    kind = "L2" if "l1" in name else "triangle"
+    fresh = M.draw_button(kind, 512).resize(got.size, Image.LANCZOS)
+    down, up = M.closeness(got, M.turned(fresh)), M.closeness(got, fresh)
+    print(f"  {name}: {'bottom' if down < up else 'top'} row first, {min(down, up):.1f} against {max(down, up):.1f}")
+    assert (down < up) == want
+assert pack[by_name["page_3"]].parent.name == "upscaled"
 
 
 def compare(name, want, folder, limit):

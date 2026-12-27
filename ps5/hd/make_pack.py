@@ -29,10 +29,13 @@ ESRGAN_SHA = {"windows": "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31
               "ubuntu": "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"}
 SCALE, PAD, BATCH = 4, 8, 60
 XBOX_MARK, PARTITIONS = b"MICROSOFT*XBOX*MEDIA", (0, 0x18300000, 0x0FD90000, 0x02080000)
-# the prompts whose keys the project has already recorded: they show the keys made here are the renderer's
-KNOWN = {0xe22ce6b0a773a3e7, 0xef5d3ac3a2813e63, 0x0d967a1d1c291077, 0xe8f14553424c85f6, 0xacf5eb7e815d9a43,
-         0x53fab62a25c59d2d, 0x8a1d640478d14d3d, 0xe55b7efd18d9fa2b, 0xa751c7df49c9e91a, 0xc76133703868d0e0,
-         0x5e41bde99c04d051, 0x6a935ef58534aa9c, 0xc61ef1e2a4605f16, 0x322677a36bb6d2e3}
+# the prompts whose keys the project has already recorded (kControllerGlyphs in texturedumper.cpp), each with a second copy
+# that menus use: they show that the keys made here are the renderer's, and which button a texture is whatever its name
+KNOWN = {0xe22ce6b0a773a3e7: "cross", 0xef5d3ac3a2813e63: "cross", 0x0d967a1d1c291077: "circle", 0xe8f14553424c85f6: "circle",
+         0xacf5eb7e815d9a43: "square", 0x53fab62a25c59d2d: "square", 0x8a1d640478d14d3d: "triangle",
+         0xe55b7efd18d9fa2b: "triangle", 0xa751c7df49c9e91a: "options", 0xc76133703868d0e0: "options",
+         0x6a935ef58534aa9c: "R2", 0xc61ef1e2a4605f16: "L2", 0x5e41bde99c04d051: None, 0x322677a36bb6d2e3: None}
+FONT = 0x22000  # a font's chunk in a .p3d file
 
 # ---- names: gpu::Hash in sdk/runtime/gpu/shaders.cpp and texturedumper::Key
 
@@ -120,12 +123,27 @@ class Textures:
 
     def __init__(self, media):
         self.media, self.seen, self.found, self.odd = media, set(), {}, 0
+        self.fonts = set()  # keys of the small pictures in fonts: a font holds each button as a picture of its own
+
+    def font_parts(self, data):
+        if data[:4] != b"P3D\xff":
+            return []
+        parts, stack = [], [(12, len(data))]
+        while stack:
+            for cid, at, head, total in self.media._chunks(data, *stack.pop()):
+                if cid == FONT:
+                    parts.append((at, at + total))
+                elif head < total:
+                    stack.append((at + head, at + total))
+        return parts
 
     def p3d(self, data):
+        fonts = self.font_parts(data)
         for t in self.media.textures(data):
             body = data[t.offset:t.offset + t.size]
+            in_font = any(a <= t.offset < b for a, b in fonts)
             names = {n for n in (t.texture, t.name) if n}
-            sha = hashlib.sha1(body).digest(), *sorted(names)
+            sha = hashlib.sha1(body).digest(), in_font, *sorted(names)
             if t.kind != "dds" or sha in self.seen:
                 continue
             self.seen.add(sha)
@@ -134,6 +152,8 @@ class Textures:
             for fmt, level in forms:
                 key = texture_key(fmt, w, h, level)
                 self.found.setdefault(key, (t.texture or t.name or "texture", w, h, body, set()))[4].update(names)
+                if in_font and max(w, h) <= 64:
+                    self.fonts.add(key)
 
 
 def read_disc(iso, ga, media):
@@ -169,7 +189,7 @@ def read_disc(iso, ga, media):
     ga.read_disc(src, Want(), progress, lambda: False)
     print(f"\r  read {Want.files:,} model files: {len(found.found):,} different textures"
           + (f", {found.odd:,} in forms the renderer leaves alone" if found.odd else ""))
-    return found.found
+    return found.found, found.fonts
 
 
 def picture(dds):
@@ -269,13 +289,42 @@ def draw_button(kind, n=512):
     return im
 
 
-def make_button(old, kind):
-    """the new art where the old one was: the same middle, no bigger than it"""
+def small(im, n=16):
+    """what is seen of a picture over grey"""
+    back = Image.new("RGBA", im.size, (128, 128, 128, 255))
+    back.alpha_composite(im)
+    return np.asarray(back.convert("RGB").resize((n, n), Image.BOX), dtype=float)
+
+
+def closeness(a, b):
+    """mean difference in colour, 0 to 255"""
+    return float(np.abs(small(a) - small(b)).mean())
+
+
+def same_button(im, samples):
+    """(kind, stored upside down) of the known button whose art this is another copy of, else (None, True)"""
+    if im.width != im.height or not 16 <= im.width <= 128 or im.getchannel("A").getextrema()[0] > 40:
+        return None, True
+    # upright only when that is clearly nearer: some buttons look nearly the same both ways
+    best = min(((closeness(im, s if down else turned(s)) + (0 if down else 2), kind, down) for kind, s in samples for down in (True, False)),
+               default=(255, None, True))
+    return best[1:] if best[0] < 12 else (None, True)
+
+
+def turned(im):
+    return im.transpose(Image.FLIP_TOP_BOTTOM)
+
+
+def make_button(old, kind, down=True):
+    """the new art where the old one was: the same middle, no bigger than it. The disc's pictures begin with their
+    bottom row (down), so the new one has to as well"""
     scale = max(1, min(8, 256 // max(old.size)))
     w, h = old.width * scale, old.height * scale
     seen = old.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() or (0, 0, *old.size)
     side = max(seen[2] - seen[0], seen[3] - seen[1]) * scale
     art = draw_button(kind, side * 4).resize((side, side), Image.LANCZOS)
+    if down:
+        art = turned(art)
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     x, y = (seen[0] + seen[2]) * scale // 2 - side // 2, (seen[1] + seen[3]) * scale // 2 - side // 2
     im.paste(art, (min(max(x, 0), w - side), min(max(y, 0), h - side)))
@@ -283,7 +332,7 @@ def make_button(old, kind):
 
 
 def sheet(rows, path):
-    """[(name, old, new or None)] side by side, to look over"""
+    """[(name, old, new or None)] side by side as the game shows them, to look over"""
     per, cw, ch = 4, 250, 120
     im = Image.new("RGB", (per * cw, (len(rows) + per - 1) // per * ch or ch), (70, 90, 70))
     d = ImageDraw.Draw(im)
@@ -291,6 +340,7 @@ def sheet(rows, path):
         x, y = i % per * cw + 8, i // per * ch + 6
         for k, p in enumerate((old, new)):
             if p:
+                p = turned(p)
                 zoom = 84 / max(p.size)
                 p = p.resize((max(round(p.width * zoom), 1), max(round(p.height * zoom), 1)), Image.LANCZOS)
                 im.paste(p, (x + k * 100, y), p)
@@ -482,8 +532,8 @@ def main():
     for d in ("buttons", "pictures", "upscaled"):
         (pack / d).mkdir(parents=True, exist_ok=True)
 
-    found = read_disc(a.iso, ga, media)
-    right = len(KNOWN & found.keys())
+    found, fonts = read_disc(a.iso, ga, media)
+    right = len(KNOWN.keys() & found.keys())
     print(f"  check: {right} of the {len(KNOWN)} textures whose keys are known were found")
     if not right:
         sys.exit("None match, so the console would not find these textures. Please send this text back.")
@@ -492,20 +542,32 @@ def main():
         name, w, h = found[key][:3]
         return pack / where / f"{w}x{h}_{key:016x}_{re.sub(r'[^A-Za-z0-9-]', '-', plain(name))[:60]}.dds"
 
+    def named(key):
+        return KNOWN.get(key) or next(filter(None, map(button_for, sorted(found[key][4]))), None)
+
+    # the same art again under other names or in other sizes, as in the fonts that prompts are written with
+    samples = [(k, picture(found[key][3])) for key in found if (k := named(key)) in (*SHAPES, "options")]
     rows, others, taken = [], [], set()
     for key, (name, w, h, dds, names) in sorted(found.items(), key=lambda e: e[1][0].lower()):
-        kind = next(filter(None, map(button_for, sorted(names))), None)
-        if kind:
+        kind, down, old = named(key), True, None
+        if max(w, h) <= 128:
             old = picture(dds)
-            new = make_button(old, kind)
+            alike_kind, alike_down = same_button(old, samples)
+            if not kind or kind == alike_kind:
+                kind, down = kind or alike_kind, alike_down
+        if kind:
+            old = old or picture(dds)
+            new = make_button(old, kind, down)
+            for stale in pack.rglob(f"*_{key:016x}_*.dds"):
+                stale.unlink()
             write_dds(path("buttons", key), new)
             rows.append((name, old, new))
             taken.add(key)
-        elif re.search(r"ps2|xbox|button|dpad|d_pad|trigger|joystick|thumb|analog|controller", " ".join(names).lower()):
+        elif key in fonts or re.search(r"ps2|xbox|button|dpad|d_pad|trigger|joystick|thumb|analog|controller", " ".join(names).lower()):
             others.append((name, picture(dds), None))
     sheet(rows, a.out.parent / "buttons.png")
-    sheet(others[:80], a.out.parent / "not_changed.png")
-    print(f"  {len(rows)} button pictures made, {len(others)} other textures with such names left as they are")
+    sheet(others[:160], a.out.parent / "not_changed.png")
+    print(f"  {len(rows)} button pictures made, {len(others)} other possible button pictures left as they are")
     print(f"  look them over: {a.out.parent}/buttons.png and not_changed.png")
 
     if not a.buttons_only:

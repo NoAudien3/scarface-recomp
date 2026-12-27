@@ -132,7 +132,7 @@ if [ "$T" = title ]; then
     export PARAM=$R/ps5/title/param.json
     if [ $MAIN != main ]; then
         PARAM=$OUT/param.json
-        sed 's/99471/99472/g; s/Scarface recompiled/Scarface port check/' "$R/ps5/title/param.json" > "$PARAM"
+        sed 's/77381/77382/g; s/Scarface recompiled/Scarface port check/' "$R/ps5/title/param.json" > "$PARAM"
     fi
     APP=$OUT/$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["titleId"])' "$PARAM")
     bash "$R/ps5/title/package.sh" "$APP" "$OUT/link" $OBJS $DRAWLIBS

@@ -184,7 +184,9 @@ bool Update() {
         std::string ext = f.extension().string();
         for (char& c : ext) c = char(std::tolower(uint8_t(c)));
         if (ext != ".dds") continue;
-        if (uint64_t key = KeyInName(f.stem().string())) p.files.emplace(key, f.string());
+        // a button made by ps5/hd goes before any other picture of the same texture, such as one left from an older pack
+        if (uint64_t key = KeyInName(f.stem().string()))
+            if (auto [at, added] = p.files.emplace(key, f.string()); !added && f.parent_path().filename() == "buttons") at->second = f.string();
     }
     if (!p.files.empty()) LOGR("texture pack: %zu images", p.files.size());
     if (p.dumping) LOGR("texture dump: into %s", p.dumps.string().c_str());
