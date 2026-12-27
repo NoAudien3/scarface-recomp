@@ -1,30 +1,35 @@
 #!/bin/bash
 # build.sh: recompiles the player's own game and builds it for the PS5, on Linux with clang
 #   -g game: default.xbe or an Xbox disc image (.iso)   -o out folder (out/ps5)
-#   -t target: ps5 (default) or linux, the headless harness   -c config (config/game.toml)
-#   -r renderer: cpu (default) or vulkan; for the ps5 it needs a driver to link in, PS5_VULKAN_LIB (README.md)
-# env: PS5_PAYLOAD_SDK (https://github.com/ps5-payload-dev/sdk/releases), JOBS (nproc), GENOPT (-O2)
+#   -t target: ps5 (default), a payload; title, an installed title with the GPU renderer; or linux, the headless harness
+#   -c config (config/game.toml)   -r renderer for linux: cpu (default) or vulkan
+# env: PS5_PAYLOAD_SDK (https://github.com/ps5-payload-dev/sdk/releases) for ps5, PS5_VULKAN (driver.sh) for title,
+#   JOBS (nproc), GENOPT (-O2)
 # Needs clang, lld, cmake, ninja and git. The output holds code made from the game: keep it to yourself.
 set -eo pipefail
 T=ps5; GPU=cpu
 while getopts g:o:t:c:r: opt; do
     case $opt in
         g) GAME=$OPTARG ;; o) OUT=$OPTARG ;; t) T=$OPTARG ;; c) CFG=$OPTARG ;; r) GPU=$OPTARG ;;
-        *) sed -n 2,8p "$0"; exit 2 ;;
+        *) sed -n 2,9p "$0"; exit 2 ;;
     esac
 done
-[ -f "$GAME" ] || { sed -n 2,8p "$0"; exit 2; }
+[ -f "$GAME" ] || { sed -n 2,9p "$0"; exit 2; }
 R=$(dirname "$(dirname "$(realpath "$0")")"); GAME=$(realpath "$GAME"); CFG=$(realpath "${CFG:-$R/config/game.toml}")
 OUT=${OUT:-$R/out/$T}; mkdir -p "$OUT"; OUT=$(realpath "$OUT"); JOBS=${JOBS:-$(nproc)}; GENOPT=${GENOPT:--O2}
 case $T in
     ps5) [ -x "$PS5_PAYLOAD_SDK/bin/prospero-clang++" ] || { echo "set PS5_PAYLOAD_SDK to the unpacked ps5-payload-sdk"; exit 2; }
          CXX=$PS5_PAYLOAD_SDK/bin/prospero-clang++; ARCH=-march=znver2; export PS5_PAYLOAD_SDK ;;
+    title) GPU=vulkan
+         [ -f "$PS5_VULKAN/runtime/libc.prx" ] || { echo "set PS5_VULKAN to the PS5_Vulkan folder that ps5/driver.sh built"; exit 2; }
+         export PS5_VULKAN=$(realpath "$PS5_VULKAN"); export PS5_PAYLOAD_SDK=$PS5_VULKAN/.deps/native/ps5-payload-sdk
+         CXX=$PS5_PAYLOAD_SDK/bin/prospero-clang++; ARCH=-march=znver2 ;;
     linux) CXX=clang++; ARCH=-march=x86-64-v2 ;;
     *) echo "unknown target $T"; exit 2 ;;
 esac
 case $GPU in
     cpu) ;;
-    vulkan) [ "$T" = linux ] || [ -n "$PS5_VULKAN_LIB" ] || { echo "set PS5_VULKAN_LIB to a Vulkan driver built for the PS5"; exit 2; } ;;
+    vulkan) [ "$T" != ps5 ] || { echo "the GPU renderer needs -t title: the PS5's Vulkan driver runs in installed titles"; exit 2; } ;;
     *) echo "unknown renderer $GPU"; exit 2 ;;
 esac
 
@@ -45,7 +50,7 @@ if [ "$GPU" = vulkan ]; then
     G=$D/glslang-$T
     if [ ! -f "$G/done" ]; then
         TOOLS="-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang"
-        [ "$T" = ps5 ] && TOOLS=-DCMAKE_TOOLCHAIN_FILE=$PS5_PAYLOAD_SDK/toolchain/prospero.cmake
+        [ "$T" = title ] && TOOLS=-DCMAKE_TOOLCHAIN_FILE=$PS5_PAYLOAD_SDK/toolchain/prospero.cmake
         cmake -S "$D/glslang" -B "$G" -G Ninja $TOOLS -DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=OFF -DENABLE_HLSL=ON \
             -DGLSLANG_TESTS=OFF -DENABLE_GLSLANG_BINARIES=OFF > /dev/null
         ninja -C "$G" -j "$JOBS" > /dev/null
@@ -84,7 +89,7 @@ if [ "$GPU" = vulkan ]; then
     # the GPU reads the title's own vertices where it can
     HOST="$HOST -DXBE_RAW_VERTICES=1 -I$D/glslang -I$D/vma/include -I$D/vulkan-headers/include"
     DRAW=$(ls "$R"/ps5/{vulkan,spirv,vma}.cpp)
-    DRAWLIBS="$(find "$G" -name '*.a' ! -name libSPVRemapper.a) $([ "$T" = ps5 ] && echo "$PS5_VULKAN_LIB" || echo -ldl)"
+    DRAWLIBS="$(find "$G" -name '*.a' ! -name libSPVRemapper.a) $([ "$T" = linux ] && echo -ldl || true)"
 else
     HOST="$HOST -DXBE_RAW_VERTICES=0"
     DRAW="$R/sdk/harness/reference_renderer.cpp $([ "$T" = ps5 ] && ls "$R"/ps5/{backend,video}.cpp || echo "$R/sdk/harness/null_backend.cpp")"
@@ -95,6 +100,11 @@ if [ "$T" = ps5 ]; then
     HOST="$HOST -DXBE_HOST_EXE_DIR"
     SRC="$SRC $(ls "$R"/ps5/{main,audio,pad}.cpp) $DRAW"
     LIBS="-lSceVideoOut -lSceAudioOut -lScePad -lSceUserService -lSceSystemService"
+elif [ "$T" = title ]; then
+    # frame pointers: the console's crash reports walk them
+    BASE="$BASE -fno-omit-frame-pointer -ffunction-sections -fdata-sections"
+    HOST="$HOST -fno-omit-frame-pointer -ffunction-sections -fdata-sections -DXBE_HOST_EXE_DIR -DXBE_PS5_TITLE -I$R/ps5"
+    SRC="$SRC $(ls "$R"/ps5/{main,title,audio,pad}.cpp) $DRAW"
 else
     SRC="$SRC $(ls "$R"/sdk/harness/{main_test,null_audio,pad_script}.cpp) $DRAW"
     LIBS=-lpthread
@@ -111,6 +121,12 @@ export CXX O NEW GNEW HOST GENFLAGS="$BASE $GENOPT -g0 -w -I$RT -I$GEN"
     [ "$o" -nt "$1" ] && [ "$o" -nt "$h" ] && exit 0
     $CXX $f -c "$1" -o "$o.tmp" && mv "$o.tmp" "$o"'
 OBJS=$( (ls "$GEN"/x86_*.cpp; echo "$SRC") | tr ' ' '\n' | grep . | while read -r f; do echo "$O/$(basename "$(dirname "$f")")_$(basename "$f" .cpp).o"; done)
+if [ "$T" = title ]; then
+    APP=$OUT/$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["titleId"])' "$R/ps5/title/param.json")
+    bash "$R/ps5/title/package.sh" "$APP" "$OUT/link" $OBJS $DRAWLIBS
+    echo "built $APP"
+    exit
+fi
 EXE=$OUT/scarface; [ "$T" = ps5 ] && EXE=$EXE.elf
 $CXX -o "$EXE" $OBJS -Wl,--start-group $DRAWLIBS -Wl,--end-group $LIBS
 echo "built $EXE"

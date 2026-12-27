@@ -34,6 +34,7 @@ struct ScePadVibration {
 
 extern "C" {
 int sceSystemServiceHideSplashScreen();
+int sceKernelSendNotificationRequest(int, void*, size_t, int);
 int sceKernelAllocateMainDirectMemory(size_t, size_t, int, intptr_t*);
 int sceKernelMapDirectMemory(void**, size_t, int, int, intptr_t, size_t);
 int sceKernelCreateEqueue(struct kevent**, const char*);
@@ -50,9 +51,11 @@ int sceAudioOutOpen(int, int, int, uint32_t, uint32_t, uint32_t);
 int sceAudioOutOutput(int, const void*);
 
 int sceUserServiceInitialize(void*);
+int sceUserServiceGetInitialUser(int*);
 int sceUserServiceGetLoginUserIdList(int[4]);
 int scePadInit();
 int scePadOpen(int, int, int, void*);
+int scePadClose(int);
 int scePadReadState(int, ScePadData*);
 int scePadSetVibrationMode(int, int);
 int scePadSetVibration(int, const ScePadVibration*);

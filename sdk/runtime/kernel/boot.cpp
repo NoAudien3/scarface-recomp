@@ -17,6 +17,9 @@
 #else
 #include <unistd.h>
 #endif
+#ifdef XBE_PS5_TITLE
+#include "title.h"
+#endif
 #include "xbe/xbe.h"
 
 namespace dispatch {
@@ -204,6 +207,8 @@ void Relaunch(const char* exe) {
         LOGE("relaunch: cannot start %s.exe (%lu)", exe, GetLastError());
     }
     std::_Exit(0);
+#elif defined(XBE_PS5_TITLE)
+    title::Restart();
 #elif defined(__PROSPERO__)
     // a payload cannot start another program: the player starts it again, and the launch data on disk is picked up
     LOGE("relaunch: start %s again", exe);
@@ -222,6 +227,9 @@ void Relaunch(const char* exe) {
 void Shutdown(int code) {
     LOGR("Exit (%d)", code);
     logx::Flush();
+#ifdef XBE_PS5_TITLE
+    title::Quit();
+#endif
     std::_Exit(code);
 }
 

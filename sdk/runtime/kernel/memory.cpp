@@ -19,7 +19,9 @@
 #define MAP_NORESERVE 0
 #endif
 #endif
-#ifdef __PROSPERO__
+#ifdef XBE_PS5_TITLE
+#include "title.h"
+#elif defined(__PROSPERO__)
 extern "C" int sceKernelAllocateMainDirectMemory(size_t, size_t, int, intptr_t*);
 extern "C" int sceKernelMapDirectMemory(void**, size_t, int, int, intptr_t, size_t);
 #endif
@@ -37,7 +39,7 @@ static bool InPhysical(uint32_t va) {
            (va >= kWriteCombineBase && va < kWriteCombineBase + kPhysicalSize);
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(XBE_PS5_TITLE)
 // the console's memory in both physical windows
 static bool MapPhysical() {
     uint8_t* at[] = {g_base + kContiguousBase, g_base + kWriteCombineBase};
@@ -67,7 +69,7 @@ static bool MapPhysical() {
 #endif
 
 bool Init() {
-    const uint64_t size = 1ull << 32;
+    [[maybe_unused]] const uint64_t size = 1ull << 32;
 #ifdef _WIN32
     HANDLE ram = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, kPhysicalSize, nullptr);
     // a fixed base keeps crash dumps comparable between runs
@@ -92,6 +94,8 @@ bool Init() {
         UnmapViewOfFile(b + kContiguousBase);
         UnmapViewOfFile(b + kWriteCombineBase);
     }
+#elif defined(XBE_PS5_TITLE)
+    g_base = title::ReserveGuest(kContiguousBase, kWriteCombineBase, kPhysicalSize);
 #else
     void* p = mmap(reinterpret_cast<void*>(0x100000000ull), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     g_base = p == MAP_FAILED ? nullptr : static_cast<uint8_t*>(p);
@@ -113,10 +117,19 @@ static std::vector<uint8_t> g_committed(0x100000, 0);
 static uint64_t HostPage() {
 #ifdef XBE_TEST_HOST_PAGE
     return XBE_TEST_HOST_PAGE;
+#elif defined(XBE_PS5_TITLE)
+    return 0x4000;
 #else
     static const uint64_t n = uint64_t(sysconf(_SC_PAGESIZE));
     return n;
 #endif
+}
+
+// no page of the host page is committed
+static bool Unused(uint64_t h) {
+    for (uint64_t p = h; p < h + HostPage(); p += kPage)
+        if (g_committed[size_t(p >> 12)]) return false;
+    return true;
 }
 #endif
 
@@ -132,10 +145,22 @@ bool Commit(uint32_t va, uint32_t size) {
     }
 #else
     const uint64_t hp = HostPage(), lo = first & ~(hp - 1), hi = (end + hp - 1) & ~(hp - 1);
+#ifdef XBE_PS5_TITLE
+    for (uint64_t h = lo; h < hi;) {
+        uint64_t e = h;
+        while (e < hi && Unused(e)) e += hp;
+        if (e > h && !title::MapGuest(h, e)) return false;
+        h = e > h ? e : h + hp;
+    }
+    // direct memory is not cleared when it is handed out
+    for (uint64_t p = first; p < end; p += kPage)
+        if (!g_committed[size_t(p >> 12)]) std::memset(g_base + p, 0, kPage);
+#else
     if (mprotect(g_base + lo, size_t(hi - lo), PROT_READ | PROT_WRITE)) {
         LOGE("memory: commit %08X+%X failed", first, uint32_t(end - first));
         return false;
     }
+#endif
 #endif
     for (uint64_t p = first; p < end; p += kPage) g_committed[size_t(p >> 12)] = 1;
     return true;
@@ -157,15 +182,14 @@ void Decommit(uint32_t va, uint32_t size) {
     for (uint64_t p = first; p < end; p += kPage) g_committed[size_t(p >> 12)] = 0;
 #ifndef _WIN32
     const uint64_t hp = HostPage();
-    auto unused = [&](uint64_t h) {
-        for (uint64_t p = h; p < h + hp; p += kPage)
-            if (g_committed[size_t(p >> 12)]) return false;
-        return true;
-    };
     for (uint64_t h = first & ~(hp - 1); h < end;) {
         uint64_t e = h;
-        while (e < end && unused(e)) e += hp;
+        while (e < end && Unused(e)) e += hp;
+#ifdef XBE_PS5_TITLE
+        if (e > h) title::UnmapGuest(h, e);
+#else
         if (e > h) mmap(g_base + h, size_t(e - h), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
+#endif
         h = e > h ? e : h + hp;
     }
 #endif

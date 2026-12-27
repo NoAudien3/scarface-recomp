@@ -32,10 +32,17 @@ for scale in 1 2.25; do
         { grep -v '^ok' "$O/run/vulkan$scale.txt" | tail -20; exit 1; }
 done
 echo "Vulkan renderer tests passed"
-if [ -n "$PS5_PAYLOAD_SDK" ]; then
-    # links without a real driver, to see that nothing else is missing
-    echo 'void* vk_icdGetInstanceProcAddr(void* i, const char* n) { return 0; }' > "$O/nodriver.c"
-    "$PS5_PAYLOAD_SDK/bin/prospero-clang" -c "$O/nodriver.c" -o "$O/nodriver.o"
-    PS5_VULKAN_LIB=$O/nodriver.o "$R/ps5/build.sh" -r vulkan -g "$O/test.xbe" -o "$O/ps5vulkan" | tail -1
+if [ -n "$PS5_VULKAN" ]; then
+    # the title's memory and threads on the SDK fork's PC model of the console's calls, then the title itself
+    P=$O/platform; rm -rf "$P"; mkdir -p "$P"
+    git -C "$PS5_VULKAN/../PS5_PayloadSDK" archive "$(cat "$PS5_VULKAN/.deps/native/ps5-payload-sdk/.ps5-sdk-revision")" platform |
+        tar -x -C "$P" --strip-components=1
+    for f in src/shm src/placement tests/host_kernel; do
+        clang -std=gnu11 -O1 -g -w -I"$P/include" -I"$P/src" -I"$P/tests" -c "$P/$f.c" -o "$P/$(basename $f).o"
+    done
+    clang++ -std=c++20 -O1 -g -DXBE_PS5_TITLE -I"$R/ps5" -I"$R/sdk/runtime" -I"$P/include" "$R/ps5/tests/title.cpp" \
+        "$R/ps5/title.cpp" "$R/sdk/runtime/kernel/memory.cpp" "$R/sdk/runtime/core/log.cpp" "$P"/*.o -lpthread -o "$O/title_test"
+    "$O/title_test" 2> /dev/null
+    "$R/ps5/build.sh" -t title -g "$O/test.xbe" -o "$O/title" | tail -1
 fi
 [ -z "$PS5_PAYLOAD_SDK" ] || "$R/ps5/build.sh" -g "$O/test.xbe" -o "$O/ps5" | tail -1

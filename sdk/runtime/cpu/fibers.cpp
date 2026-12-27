@@ -21,6 +21,9 @@
 #include <windows.h>
 #else
 #include <sys/mman.h>
+#ifdef XBE_PS5_TITLE
+#include "title.h"
+#endif
 #endif
 
 #include <cstdint>
@@ -84,11 +87,17 @@ void FiberStart() { FiberEntry(g_current); }
 
 // a stack with an unmapped page below it, holding the frame x86_host_switch pops
 void* NewHostFiber() {
+#ifdef XBE_PS5_TITLE
+    void* m = title::NewStack(kFiberStack);
+    if (!m) return nullptr;
+    auto* sp = reinterpret_cast<uint64_t*>(static_cast<uint8_t*>(m) + kFiberStack);
+#else
     constexpr size_t kGuard = 0x4000;  // the PS5's page size, a multiple of Linux's
     void* m = mmap(nullptr, kFiberStack + kGuard, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (m == MAP_FAILED) return nullptr;
     mprotect(m, kGuard, PROT_NONE);
     auto* sp = reinterpret_cast<uint64_t*>(static_cast<uint8_t*>(m) + kGuard + kFiberStack);
+#endif
     *--sp = 0;  // FiberStart's return address, never used; leaves the stack aligned as after a call
     *--sp = reinterpret_cast<uint64_t>(&FiberStart);
     for (int i = 0; i < 6; i++) *--sp = 0;

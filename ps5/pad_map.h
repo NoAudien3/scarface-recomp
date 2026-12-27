@@ -21,7 +21,7 @@ inline input::Pad ToXbox(const ScePadData& d) {
         {0x4000, 0}, {0x2000, 1}, {0x8000, 2}, {0x1000, 3}, {0x800, 4}, {0x400, 5}};
     input::Pad p;
     p.connected = d.connected != 0;
-    if (!p.connected) return p;
+    if (!p.connected || d.buttons & 0x80000000) return p;  // or its input goes to the system's own screens
     for (auto& m : kDigital)
         if (d.buttons & m.from) p.buttons |= m.to;
     for (auto& m : kAnalog)

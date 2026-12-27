@@ -14,6 +14,10 @@
 #ifdef __FreeBSD__
 #include <pthread_np.h>
 #endif
+#include <xmmintrin.h>
+#ifdef XBE_PS5_TITLE
+#include "title.h"
+#endif
 #endif
 
 namespace kernel {
@@ -117,17 +121,25 @@ void Spawn(std::function<void()> fn) {
     HANDLE h = ::CreateThread(nullptr, 64u << 20, entry, f, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
     if (h) ::CloseHandle(h);
 #else
+    auto entry = [](void* p) -> void* {
+#ifdef __PROSPERO__
+        _mm_setcsr(0x1F80);  // not the console's flushing of denormals
+#endif
+        std::unique_ptr<std::function<void()>> g(static_cast<std::function<void()>*>(p));
+        (*g)();
+        return nullptr;
+    };
+#ifdef XBE_PS5_TITLE
+    title::StartThread(entry, f);
+#else
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 64u << 20);
     pthread_t th;
-    pthread_create(&th, &attr, [](void* p) -> void* {
-        std::unique_ptr<std::function<void()>> g(static_cast<std::function<void()>*>(p));
-        (*g)();
-        return nullptr;
-    }, f);
+    pthread_create(&th, &attr, entry, f);
     pthread_detach(th);
     pthread_attr_destroy(&attr);
+#endif
 #endif
 }
 

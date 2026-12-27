@@ -1,12 +1,16 @@
 # PS5 port (experimental)
 
-Runs the recompiled game natively on a PS5 that can load homebrew payloads. The game's code comes from your own copy
-when you build; nothing from the game is in this repository, and a built `scarface.elf` contains code made from it, so
-do not share it.
+Runs the recompiled game natively on a PS5 that can run homebrew. The game's code comes from your own copy when you
+build; nothing from the game is in this repository. What you build contains code made from the game, so do not share it.
 
-**State:** builds and links. It has not been run on a console yet, and has not been built from the real game yet. The
-default renderer draws on the CPU, so expect far less than full speed. A Vulkan renderer is written and tested on Linux,
-but a PS5 build of it needs a Vulkan driver to link in, see below.
+There are two builds:
+
+| `build.sh` | Result | Drawing |
+| --- | --- | --- |
+| `-t title` | a folder to install, started from the home screen | on the GPU, with a Vulkan driver linked in |
+| `-t ps5` (default) | an ELF for the console's ELF loader | on the CPU, far below full speed; for finding faults |
+
+**State:** both build and link. Neither has been run on a console yet, or built from the real game yet.
 
 ## Game files
 
@@ -15,13 +19,31 @@ in two places, and must be the same release in both:
 
 | Where | What | Why |
 | --- | --- | --- |
-| Your computer | `scarface.iso`, or just its `default.xbe` | `build.sh -g` turns the game's code into the ELF |
+| Your computer | `scarface.iso`, or just its `default.xbe` | `build.sh -g` turns the game's code into the program |
 | The console | `/data/scarface/game.iso`, or the extracted files with `/data/scarface/game/default.xbe` | the game's data |
 
 Copy to the console with an FTP client, if your setup has an FTP server payload. The game starts from the extracted files
-when both are there. Do not add game files to this repository.
+when both are there. The title also finds them in its own folder, as `/app0/game.iso` or `/app0/game/`, when there is
+nothing in `/data/scarface`. Do not add game files to this repository.
 
-## Build (Linux, or WSL on Windows)
+## Installed title (Linux, or WSL on Windows)
+
+1. Build the Vulkan driver and the packaging tool, once. `ps5/driver.sh` lists the packages it needs, takes some
+   and prints the line for the next step: `ps5/driver.sh ~/ps5vulkan`
+2. `export PS5_VULKAN=~/ps5vulkan/PS5_Vulkan`
+3. `ps5/build.sh -t title -g /path/to/scarface.iso`
+4. Copy the folder `out/title/PPSA99471` to `/data/homebrew/PPSA99471` on the console, and the game files as above.
+5. The console has to be set up for fake-signed titles, and something there has to register the folder, such as
+   ShadowMountPlus. Then start "Scarface recompiled" from the home screen.
+
+Logs are in `/data/scarface/logs`, saves in `/data/scarface/hdd`; if the title cannot write there, both are in its own
+folder. The name and id are in `ps5/title/param.json`; the icon is drawn by `ps5/title/icon.py`.
+
+The driver is [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan), a port of Mesa's RADV, with the platform layer of its
+payload SDK. Both are under the GPL (version 3 or later) in part, and `driver.sh` downloads them; nothing of them is in
+this repository.
+
+## Payload (Linux, or WSL on Windows)
 
 1. Install `clang lld cmake ninja-build git python3`.
 2. Unpack [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk/releases/latest) and point to it:
@@ -32,7 +54,7 @@ when both are there. Do not add game files to this repository.
 The result is `out/ps5/scarface.elf`. `config/game.toml` is for the release whose `default.xbe` has the SHA-1
 `9367786d1b3bc9b35208a29a7ddca29487af0f5d`.
 
-## Run
+### Run
 
 1. Copy the same image to `/data/scarface/game.iso` on the console, or its extracted files to `/data/scarface/game/`.
 2. Send the ELF to the console's ELF loader: `$PS5_PAYLOAD_SDK/bin/prospero-deploy -h <PS5 address> -p 9021 out/ps5/scarface.elf`
@@ -44,11 +66,6 @@ Controls: cross A, circle B, square X, triangle Y, L1 white, R1 black, L2/R2 tri
 
 `ps5/build.sh -t linux -r vulkan -g scarface.iso` builds the Linux harness with it: it takes over a display when no window
 system holds it, and otherwise draws off screen. The harness has no sound and no controller, so it is for testing.
-
-For the PS5, `-r vulkan` needs `PS5_VULKAN_LIB`, a static Vulkan 1.3 driver that exports `vk_icdGetInstanceProcAddr`.
-[PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) is a port of Mesa's RADV that could serve. This has not been tried:
-its driver is linked with its own script into an installed title, not into a payload ELF like this one, so the port has to
-be packaged that way first.
 
 | Variable | Effect |
 | --- | --- |
@@ -62,6 +79,7 @@ be packaged that way first.
 | File | Replaces on Windows |
 | --- | --- |
 | `main.cpp` | launcher and window |
+| `title.cpp`, `title/`, `driver.sh` | nothing: memory, stacks and packaging of the installed title |
 | `backend.cpp`, `video.cpp`, `tiling.h` | Direct3D 12 renderer: the harness's CPU renderer, shown with VideoOut |
 | `vulkan.cpp`, `spirv.cpp`, `draw_state.h`, `pass_shaders.h` | Direct3D 12 renderer: the Vulkan one, with `-r vulkan` |
 | `audio.cpp` | XAudio2 |
@@ -72,9 +90,9 @@ Shared runtime changes: guest fibers outside Windows (`cpu/fibers.cpp`), 16 KB h
 (`kernel/memory.cpp`). `build.sh -t linux` builds the headless harness from the same sources.
 
 `ps5/tests/run.sh` tests without the game: tiling, pad mapping, memory, booting a made up image that switches fibers,
-random shaders, and the Vulkan renderer's pictures against the CPU renderer's.
+random shaders, and the Vulkan renderer's pictures against the CPU renderer's. With `PS5_VULKAN` set also the title: its
+memory and threads on a PC model of the console's calls, and that it links and packages.
 
 ## Next
 
-- First run on hardware: check shared memory, the 4 GB reservation and the load of a large ELF.
-- Package the port as a title and link a Vulkan driver, for the GPU renderer.
+- Build from the real game, then a first run on hardware.
