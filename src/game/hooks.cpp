@@ -1399,15 +1399,21 @@ X86_FUNC(sub_0024D900) {
     uint8_t* mem_base = mem::Base();
 
 #ifdef XBE_PS5_TITLE
-    // the look tutorial's left shoulder button is L1 on the PS5, whose name and glyph are those of the white button
+    // the look tutorial's triggers are L1 and R1 on the PS5, whose names and glyphs are those of the white and black buttons
     if (mem_base && token && kbm::LookTutorialActive()) {
-        static const uint32_t white = [mem_base] {
-            uint32_t va = mem::AllocSystem(64);
-            if (va) std::memcpy(mem_base + va, "BUTTON_GRAPHIC_L2\0BUTTON_TEXT_L2", 33);
+        static constexpr const char* kTokens[][2] = {{"BUTTON_GRAPHIC_L1", "BUTTON_GRAPHIC_L2"}, {"BUTTON_TEXT_L1", "BUTTON_TEXT_L2"},
+                                                     {"BUTTON_GRAPHIC_R1", "BUTTON_GRAPHIC_R2"}, {"BUTTON_TEXT_R1", "BUTTON_TEXT_R2"}};
+        constexpr uint32_t kRoom = 32;
+        static const uint32_t shown = [mem_base] {
+            uint32_t va = mem::AllocSystem(kRoom * 4);
+            for (uint32_t i = 0; va && i < 4; i++) std::strcpy(reinterpret_cast<char*>(mem_base + va + i * kRoom), kTokens[i][1]);
             return va;
         }();
-        if (white && TokenEquals(mem_base, token, "BUTTON_GRAPHIC_L1")) X86_MEM32(ctx.esp + 4) = token = white;
-        else if (white && TokenEquals(mem_base, token, "BUTTON_TEXT_L1")) X86_MEM32(ctx.esp + 4) = token = white + 18;
+        for (uint32_t i = 0; shown && i < 4; i++) {
+            if (!TokenEquals(mem_base, token, kTokens[i][0])) continue;
+            X86_MEM32(ctx.esp + 4) = token = shown + i * kRoom;
+            break;
+        }
     }
 #endif
 

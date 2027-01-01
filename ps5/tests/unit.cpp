@@ -47,7 +47,7 @@ int main() {
     b[mem::kContiguousBase + 0x1234] = 9;
     CHECK(b[mem::kWriteCombineBase + 0x1234] == 9);
 
-    // the look tutorial takes L1 for L2 and the other way round, and nothing else does
+    // the look tutorial takes L1 for L2, R1 for R2 and the other way round, and nothing else does
     auto put = [b](uint32_t va, uint32_t v) { std::memcpy(b + va, &v, 4); };
     input::Pad left{}, white{};
     left.analog[6] = 90, white.analog[5] = 255;
@@ -62,7 +62,11 @@ int main() {
     b[0x50012A] = 1;
     CHECK(kbm::LookTutorialActive());
     kbm::Pad(0, left), kbm::Pad(0, white);
-    CHECK(left.analog[5] == 90 && left.analog[6] == 90 && white.analog[6] == 255 && !white.analog[7]);
+    CHECK(left.analog[5] == 90 && left.analog[6] == 90 && white.analog[6] == 255 && !white.analog[7] && !white.analog[4]);
+    input::Pad right{}, black{};
+    right.analog[7] = 60, black.analog[4] = 255;
+    kbm::Pad(0, right), kbm::Pad(0, black);
+    CHECK(right.analog[4] == 60 && !right.analog[6] && black.analog[7] == 255 && !black.analog[5]);
     b[0x500203] = 'X';
     CHECK(!kbm::LookTutorialActive());
     std::puts("unit tests passed");

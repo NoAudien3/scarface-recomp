@@ -50,9 +50,13 @@ bool LookTutorialActive() {
 }
 void Window(void*) {}
 bool Message(void*, uint32_t, uintptr_t, intptr_t, intptr_t*) { return false; }
-// That tutorial asks for one of the two left shoulder buttons and shows L1 (hooks.cpp, make_pack.py): either will do there.
+// That tutorial asks for the triggers and shows L1 and R1, as on the PS2 (hooks.cpp, make_pack.py): either of a side's two
+// will do there.
 void Pad(int, input::Pad& pad) {
-    if ((pad.analog[5] || pad.analog[6]) && LookTutorialActive()) pad.analog[5] = pad.analog[6] = std::max(pad.analog[5], pad.analog[6]);
+    uint8_t &white = pad.analog[5], &black = pad.analog[4], &left = pad.analog[6], &right = pad.analog[7];
+    if (!(white || black || left || right) || !LookTutorialActive()) return;
+    white = left = std::max(white, left);
+    black = right = std::max(black, right);
 }
 void Rumble(int, uint16_t&, uint16_t&) {}
 
