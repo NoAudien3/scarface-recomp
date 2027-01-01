@@ -8,8 +8,8 @@ sharper copies of the game's textures. The pack stays yours: it is made from the
     ps5/hd/make_pack.py GAME.iso --pictures FOLDER   pictures of the same names from FOLDER (an HD mod for the PC game,
                                                      as .p3d, .rcf, .png or .dds files) first, the rest upscaled
 
-It can be stopped and started again: what is done stays done. Out: out/hd/textures (--out), to copy to
-/data/scarface/textures on the console. Needs python3-pil and python3-numpy; fetches Real-ESRGAN and the Scarface
+It can be stopped and started again: what is done stays done. Out: out/hd/textures.pack, to copy to /data/scarface
+on the console; the same pictures as files are in out/hd/textures (--out). Needs python3-pil and python3-numpy; fetches Real-ESRGAN and the Scarface
 File Explorer, which reads the disc.
 """
 import argparse, hashlib, io, os, re, shutil, struct, subprocess, sys, urllib.request, zipfile
@@ -225,6 +225,25 @@ def write_dds(path, im):
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(bytes(head) + b"".join(body))
     tmp.replace(path)
+
+
+def one_file(folder, path):
+    """every image of the pack in one file, quicker to copy than thousands (ReadOneFile in ps5/texturepack.cpp)"""
+    files = {}
+    for where in ("upscaled", "pictures", "buttons"):  # the last goes before the others
+        for f in sorted((folder / where).glob("*.dds")):
+            files[int(f.stem.split("_")[1], 16)] = f
+    at, table = 16 + 24 * len(files), []
+    for key, f in sorted(files.items()):
+        table.append(struct.pack("<3Q", key, at, f.stat().st_size))
+        at += f.stat().st_size
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "wb") as out:
+        out.write(b"SCTXPK1\n" + struct.pack("<Q", len(files)) + b"".join(table))
+        for _, f in sorted(files.items()):
+            out.write(f.read_bytes())
+    tmp.replace(path)
+    return len(files), at
 
 
 # ---- buttons
@@ -807,9 +826,10 @@ def main():
             if todo and not a.no_upscale:
                 print(f"  {len(todo):,} textures to upscale. Ctrl+C stops it; run the same command to go on")
                 upscale(todo, pool, a.max_size, a.gpu)
-    files = list(pack.rglob("*.dds"))
-    print(f"\ndone: {len(files):,} textures, {sum(f.stat().st_size for f in files) / 1e6:,.0f} MB in {a.out}")
-    print("copy that textures folder into /data/scarface on the console")
+    one = a.out.parent / "textures.pack"
+    count, size = one_file(pack, one)
+    print(f"\ndone: {count:,} textures, {size / 1e6:,.0f} MB in {one}")
+    print("copy that one file into /data/scarface on the console")
 
 
 if __name__ == "__main__":

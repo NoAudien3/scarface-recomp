@@ -173,4 +173,10 @@ print("  title.tga: off by %.1f, upside down by %.1f" % (np.abs(a[0] - a[1]).mea
 assert np.abs(a[0] - a[1]).mean() * 2 < np.abs(a[0] - a[2]).mean(), "the title is the disc's way up"
 compare("leaf.tga", leaf, "upscaled", 8)
 compare("sign.tga", sign, "upscaled", 6)
+one = (out / "textures.pack").read_bytes()
+count, = struct.unpack_from("<Q", one, 8)
+assert one[:8] == b"SCTXPK1\n" and count == len(pack)
+for i in range(count):
+    key, at, size = struct.unpack_from("<3Q", one, 16 + 24 * i)
+    assert one[at:at + size] == pack[key].read_bytes(), key
 print("texture pack test passed")

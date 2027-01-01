@@ -28,6 +28,16 @@ Either download PPSA77381.zip and scroll it to /data/homebrew/ or build it yours
 ::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV
 
+### The easy way: one file on Windows
+
+1. Install Ubuntu (step 1 below), and put `scarface.iso` in your Downloads folder. For the Remastered Project's textures, put
+   its extracted folder there too.
+2. Download [Make-Scarface-PS5.bat](https://github.com/NoAudien3/scarface-recomp/raw/main/Make-Scarface-PS5.bat) and
+   double-click it.
+
+It installs the tools, makes the textures, builds the game, and leaves one folder, `PPSA77381`, with everything in it. It can
+also copy it to the PS5 over FTP. Double-click it again for updates. Or do it by hand:
+
 Every grey box is pasted into the Ubuntu window. On Linux, skip step 1.
 
 ### 1. Install Ubuntu on Windows
@@ -101,14 +111,14 @@ These two lines open the folders in Windows:
 | Copy this | To this place on the PS5 |
 | --- | --- |
 | the folder `PPSA77381` | `/data/homebrew/PPSA77381` |
-| the folder `textures` | `/data/scarface/textures` |
+| the file `textures.pack` | `/data/scarface/textures.pack` |
 | your `scarface.iso`, renamed to `game.iso` | `/data/scarface/game.iso` |
 
 Use the same disc image you built with, and let it finish copying.
 
 ### 7. Play
 
-Load your homebrew setup and ShadowMountPlus, then start **Scarface recompiled** from the home screen.
+Load your homebrew setup and ShadowMountPlus, then start **Scarface-The World is Yours** from the home screen.
 
 ## Controls
 

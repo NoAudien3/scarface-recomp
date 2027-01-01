@@ -39,7 +39,7 @@ nothing in `/data/scarface`. Do not add game files to this repository.
 3. `ps5/build.sh -t title -g /path/to/scarface.iso`
 4. Copy the folder `out/title/PPSA77381` to `/data/homebrew/PPSA77381` on the console, and the game files as above.
 5. The console has to be set up for fake-signed titles, and something there has to register the folder, such as
-   ShadowMountPlus. Then start "Scarface recompiled" from the home screen.
+   ShadowMountPlus. Then start "Scarface-The World is Yours" from the home screen.
 
 To try the console first, without the game: `ps5/build.sh -t check` makes `out/check/PPSA77382`, "Scarface port check",
 from a made up image. Installed the same way, it tests memory, threads, the GPU driver, sound and the controller, says on
@@ -113,3 +113,9 @@ memory and threads on a PC model of the console's calls, and that it links and p
 
 Each start writes a log in `/data/scarface/logs`. A crash leaves a `_crash.txt` beside it that names the game's functions it
 happened in, and a loading screen of more than 40 seconds a `_stuck.txt` with what each of the game's threads was doing.
+
+## Everything in one folder
+
+`ps5/all.sh` does every step and leaves one title folder with the textures in it as `textures.pack`; `Make-Scarface-PS5.bat`
+starts it from Windows. The title reads `textures.pack` from its own folder, then from `/data/scarface`, and only without
+either the files in `/data/scarface/textures/replacement`. An empty folder `/data/scarface/notextures` turns them all off.

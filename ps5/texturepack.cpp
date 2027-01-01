@@ -12,6 +12,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "app/app.h"
 #include "core/log.h"
@@ -30,9 +31,17 @@ constexpr size_t kHeaderFlags = 8, kHeight = 12, kWidth = 16, kLinearSize = 20, 
                  kFourCC = 84, kBitCount = 88, kRedMask = 92, kCaps = 108, kHeaderBytes = 128, kDx10Bytes = 148;
 constexpr uint32_t kFlagMips = 0x20000, kPixelFourCC = 4, kPixelRgb = 0x40, kPixelAlpha = 1;
 
+// textures.pack, every image in one file: this, the count, then key, offset and size of each (make_pack.py's one_file)
+constexpr char kOneFile[] = "SCTXPK1\n";
+
+struct Where {
+    std::string path;
+    uint64_t at = 0, size = 0;  // all of the file when 0
+};
+
 struct Pack {
     bool listed = false, dumping = false;
-    std::unordered_map<uint64_t, std::string> files;  // by key; written once, before the first draw
+    std::unordered_map<uint64_t, Where> files;  // by key; written once, before the first draw
     fs::path dumps;
     std::once_flag worker;
     std::mutex lock;  // everything below
@@ -82,12 +91,12 @@ DXGI_FORMAT FileFormat(const std::vector<uint8_t>& f, size_t& data) {
                                                                                                     : DXGI_FORMAT_UNKNOWN;
 }
 
-bool ReadDds(const std::string& path, Image& img) {
-    std::ifstream in(path, std::ios::binary | std::ios::ate);
-    std::streamoff size = in ? std::streamoff(in.tellg()) : 0;
+bool ReadDds(const Where& where, Image& img) {
+    std::ifstream in(where.path, std::ios::binary | std::ios::ate);
+    std::streamoff size = !in ? 0 : where.size ? std::streamoff(where.size) : std::streamoff(in.tellg());
     if (size < std::streamoff(kHeaderBytes) || size > (std::streamoff(1) << 28)) return false;
     std::vector<uint8_t> f(static_cast<size_t>(size));
-    in.seekg(0);
+    in.seekg(std::streamoff(where.at));
     if (!in.read(reinterpret_cast<char*>(f.data()), size) || Read32(f, 0) != FourCC("DDS ")) return false;
     size_t at = 0;
     img.format = FileFormat(f, at), img.width = Read32(f, kWidth), img.height = Read32(f, kHeight);
@@ -117,10 +126,10 @@ void Work() {
             p.wake.wait(l, [&] { return !p.asked.empty(); });
             key = p.asked.front(), p.asked.pop_front();
         }
-        const std::string& path = p.files.at(key);
+        const Where& where = p.files.at(key);
         Image img;
-        bool ok = ReadDds(path, img);
-        if (!ok) LOGE("texture pack: %s did not load", path.c_str());
+        bool ok = ReadDds(where, img);
+        if (!ok) LOGE("texture pack: %016llx in %s did not load", (unsigned long long)key, where.path.c_str());
         std::lock_guard l(p.lock);
         if (ok) p.loaded[key] = std::move(img);
         else p.loaded.erase(key), p.bad.insert(key);
@@ -171,24 +180,56 @@ DXGI_FORMAT UploadFormat(Host h) {
 
 }  // namespace
 
-// textures/replacement holds the pack; a folder textures/dumps, when there is one, gets each texture once
+// false when there is no such file, or it was not copied whole
+bool ReadOneFile(const fs::path& path, std::unordered_map<uint64_t, Where>& files) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return false;
+    const uint64_t size = uint64_t(std::streamoff(in.tellg()));
+    char mark[8];
+    uint64_t count = 0;
+    in.seekg(0);
+    in.read(mark, 8), in.read(reinterpret_cast<char*>(&count), 8);
+    bool ok = in && !std::memcmp(mark, kOneFile, 8) && count <= (size - 16) / 24;
+    std::vector<uint64_t> table(ok ? size_t(count) * 3 : 0);
+    if (ok) ok = bool(in.read(reinterpret_cast<char*>(table.data()), std::streamsize(table.size() * 8)));
+    for (size_t i = 0; ok && i < table.size(); i += 3) ok = table[i + 2] && table[i + 1] <= size && table[i + 2] <= size - table[i + 1];
+    if (!ok) {
+        LOGE("texture pack: %s is damaged or was not copied whole", path.string().c_str());
+        return false;
+    }
+    for (size_t i = 0; i < table.size(); i += 3) files[table[i]] = {path.string(), table[i + 1], table[i + 2]};
+    LOGR("texture pack: %zu images in %s", files.size(), path.string().c_str());
+    return true;
+}
+
+// textures.pack, in the title's own folder or beside the game, before the loose files in textures/replacement. A file or
+// folder named notextures beside the game turns both off. A folder textures/dumps, when there is one, gets each texture once
 bool Update() {
     Pack& p = P();
     if (p.listed) return false;
     p.listed = true;
     fs::path root = app::ExeDir() / "textures";
     std::error_code ec;
+    const bool off = fs::exists(app::ExeDir() / "notextures", ec);
+    if (off) LOGR("texture pack: turned off by notextures");
+#ifdef XBE_PS5_TITLE
+    const bool one = !off && (ReadOneFile("/app0/textures.pack", p.files) || ReadOneFile(app::ExeDir() / "textures.pack", p.files));
+#else
+    const bool one = !off && ReadOneFile(app::ExeDir() / "textures.pack", p.files);
+#endif
     p.dumps = root / "dumps", p.dumping = fs::is_directory(p.dumps, ec);
-    for (fs::recursive_directory_iterator it(root / "replacement", ec), end; !ec && it != end; it.increment(ec)) {
-        const fs::path& f = it->path();
-        std::string ext = f.extension().string();
-        for (char& c : ext) c = char(std::tolower(uint8_t(c)));
-        if (ext != ".dds") continue;
-        // a button made by ps5/hd goes before any other picture of the same texture, such as one left from an older pack
-        if (uint64_t key = KeyInName(f.stem().string()))
-            if (auto [at, added] = p.files.emplace(key, f.string()); !added && f.parent_path().filename() == "buttons") at->second = f.string();
+    if (!off && !one) {
+        for (fs::recursive_directory_iterator it(root / "replacement", ec), end; !ec && it != end; it.increment(ec)) {
+            const fs::path& f = it->path();
+            std::string ext = f.extension().string();
+            for (char& c : ext) c = char(std::tolower(uint8_t(c)));
+            if (ext != ".dds") continue;
+            // a button made by ps5/hd goes before any other picture of the same texture, such as one left from an older pack
+            if (uint64_t key = KeyInName(f.stem().string()))
+                if (auto [at, added] = p.files.emplace(key, Where{f.string()}); !added && f.parent_path().filename() == "buttons") at->second = {f.string()};
+        }
     }
-    if (!p.files.empty()) LOGR("texture pack: %zu images", p.files.size());
+    if (!p.files.empty() && !one) LOGR("texture pack: %zu images", p.files.size());
     if (p.dumping) LOGR("texture dump: into %s", p.dumps.string().c_str());
     return true;
 }

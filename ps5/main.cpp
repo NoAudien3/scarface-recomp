@@ -88,7 +88,7 @@ int Fail(const char* text) {
     struct {
         char unused[45], message[3075];
     } note{};
-    std::snprintf(note.message, sizeof(note.message), "Scarface recompiled: %s", text);
+    std::snprintf(note.message, sizeof(note.message), "Scarface-The World is Yours: %s", text);
     sceKernelSendNotificationRequest(0, &note, sizeof(note), 0);
     logx::Flush();
     return 1;

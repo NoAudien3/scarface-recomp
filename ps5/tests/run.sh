@@ -34,10 +34,25 @@ for j in $(jobs -p); do wait "$j"; done
 [ -z "$(command -v spirv-val)" ] || for f in "$O"/spv/*.spv; do spirv-val --target-env vulkan1.3 "$f"; done
 clang++ "$W"/*.o "$VO"/{ps5_spirv,ps5_vma,ps5_texturepack,gpu_shaders,gpu_wounds,gpu_texture,core_log,kernel_memory,harness_app_headless}.o $GLSL -ldl -lpthread -o "$O/vulkan_test"
 mkdir -p "$O/pictures"
+rm -f "$O/run/textures.pack"
 for scale in 1 2.25; do
+    # the second time the pack is one file
+    [ $scale = 1 ] || python3 - "$R" "$O/run" <<'PY'
+import struct, sys
+from pathlib import Path
+run = Path(sys.argv[2])
+files = sorted((run / "textures/replacement").rglob("*.dds"))
+at = 16 + 24 * len(files)
+head = b"SCTXPK1\n" + struct.pack("<Q", len(files))
+for f in files:
+    head += struct.pack("<3Q", int(f.stem.split("_")[1], 16), at, f.stat().st_size)
+    at += f.stat().st_size
+(run / "textures.pack").write_bytes(head + b"".join(f.read_bytes() for f in files))
+PY
     (cd "$O/run"; XBE_VK_OFFSCREEN=1 XBE_VK_DEBUG=2 XBE_RENDER_SCALE=$scale "$O/vulkan_test" "$O/pictures" > "vulkan$scale.txt" 2>&1) ||
         { grep -v '^ok' "$O/run/vulkan$scale.txt" | tail -20; exit 1; }
 done
+grep -q "images in .*textures.pack" "$O/run/vulkan2.25.txt" || { echo "textures.pack was not read"; exit 1; }
 echo "Vulkan renderer tests passed"
 python3 "$R/ps5/tests/hd_pack.py" "$O/pack" > "$O/pack.txt" 2>&1 || { tail -20 "$O/pack.txt"; exit 1; }
 tail -1 "$O/pack.txt"
