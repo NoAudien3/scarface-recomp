@@ -121,7 +121,7 @@ fi
 
 step "4 of 6: textures"
 note "The first time this can take hours. You can close the window and start again later: it goes on where it was."
-pics=(); [ "$MOD" = none ] || pics=(--pictures "$MOD")
+pics=(); [ "$MOD" = none ] || pics=(--pictures "$MOD" --trust-names)
 pack() { python3 "${PACK_TOOL:-ps5/hd/make_pack.py}" "$ISO" "${pics[@]}" "$@" 2>&1 | tee "$KEEP/textures.txt"; }
 if ! pack $PACK_ARGS; then
     note "upscaling did not work here: going on with the buttons, the mod and what was upscaled before"
@@ -142,6 +142,18 @@ else note "no home screen music this time: the rest is fine"; fi
 [ ! -d "$APP" ] || rm -rf "$APP"
 mv "$APP.new" "$APP"
 note "one folder with everything: $APP"
+
+# what to send when the mod's pictures do not show
+{
+    echo "version $(git log -1 --format=%h), made $(date '+%F %H:%M')"; echo "disc $(stat -c %s "$ISO") bytes"; echo "mod: ${MOD##*/}"
+    if [ "$MOD" != none ]; then
+        echo; echo "its files by kind:"; find "$MOD" -type f -printf '%f\n' | sed 's/.*\.//' | tr A-Z a-z | sort | uniq -c | sort -rn | head -12
+        echo; echo "some of them:"; find "$MOD" -type f -printf '%s %P\n' | sort -rn | head -40
+    fi
+    echo; tr '\r' '\n' < "$KEEP/textures.txt" | grep -v '[0-9]%' | sed "s#$HOME#~#g"
+} > "$OUT/report.txt" 2>&1 || true
+for f in from_mod.png mod_looks_different.png; do rm -f "$OUT/$f"; [ "$MOD" = none ] || [ ! -f "out/hd/$f" ] || cp "out/hd/$f" "$OUT/$f"; done
+note "a report of what was used: $OUT/report.txt"
 
 step "6 of 6: onto the PS5"
 if [ -z "$PS5" ]; then

@@ -1398,6 +1398,19 @@ X86_FUNC(sub_0024D900) {
     uint32_t token = X86_MEM32(ctx.esp + 4);
     uint8_t* mem_base = mem::Base();
 
+#ifdef XBE_PS5_TITLE
+    // the look tutorial's left shoulder button is L1 on the PS5, whose name and glyph are those of the white button
+    if (mem_base && token && kbm::LookTutorialActive()) {
+        static const uint32_t white = [mem_base] {
+            uint32_t va = mem::AllocSystem(64);
+            if (va) std::memcpy(mem_base + va, "BUTTON_GRAPHIC_L2\0BUTTON_TEXT_L2", 33);
+            return va;
+        }();
+        if (white && TokenEquals(mem_base, token, "BUTTON_GRAPHIC_L1")) X86_MEM32(ctx.esp + 4) = token = white;
+        else if (white && TokenEquals(mem_base, token, "BUTTON_TEXT_L1")) X86_MEM32(ctx.esp + 4) = token = white + 18;
+    }
+#endif
+
     // Resolve the original caption first. It is the glyph string we need to put back when a pad takes over; our label
     // then replaces it only while key prompts are active.
     __imp__sub_0024D900(ctx, base);

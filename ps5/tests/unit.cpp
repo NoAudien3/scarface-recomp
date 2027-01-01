@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "../kbm_none.cpp"
 #include "../pad_map.h"
 #include "../tiling.h"
 #include "kernel/memory.h"
@@ -45,5 +46,24 @@ int main() {
     // both physical windows show the same memory
     b[mem::kContiguousBase + 0x1234] = 9;
     CHECK(b[mem::kWriteCombineBase + 0x1234] == 9);
+
+    // the look tutorial takes L1 for L2 and the other way round, and nothing else does
+    auto put = [b](uint32_t va, uint32_t v) { std::memcpy(b + va, &v, 4); };
+    input::Pad left{}, white{};
+    left.analog[6] = 90, white.analog[5] = 255;
+    input::Pad same = left;
+    kbm::Pad(0, same);
+    CHECK(!kbm::LookTutorialActive() && !same.analog[5]);
+    mem::Commit(0x471000, 0x1000), mem::Commit(0x500000, 0x1000);
+    put(0x471468, 0x500000);                                           // a map that is not active, then the tutorial's
+    put(0x500004, 0x500200), put(0x500024, 0x500100), put(0x500104, 0x500200);
+    std::strcpy(reinterpret_cast<char*>(b + 0x500200), "HUDLookTutorialActionMap");
+    CHECK(!kbm::LookTutorialActive());
+    b[0x50012A] = 1;
+    CHECK(kbm::LookTutorialActive());
+    kbm::Pad(0, left), kbm::Pad(0, white);
+    CHECK(left.analog[5] == 90 && left.analog[6] == 90 && white.analog[6] == 255 && !white.analog[7]);
+    b[0x500203] = 'X';
+    CHECK(!kbm::LookTutorialActive());
     std::puts("unit tests passed");
 }

@@ -34,7 +34,7 @@ XBOX_MARK, PARTITIONS = b"MICROSOFT*XBOX*MEDIA", (0, 0x18300000, 0x0FD90000, 0x0
 KNOWN = {0xe22ce6b0a773a3e7: "cross", 0xef5d3ac3a2813e63: "cross", 0x0d967a1d1c291077: "circle", 0xe8f14553424c85f6: "circle",
          0xacf5eb7e815d9a43: "square", 0x53fab62a25c59d2d: "square", 0x8a1d640478d14d3d: "triangle",
          0xe55b7efd18d9fa2b: "triangle", 0xa751c7df49c9e91a: "options", 0xc76133703868d0e0: "options",
-         0x6a935ef58534aa9c: "pad R2", 0xc61ef1e2a4605f16: "pad L2", 0x5e41bde99c04d051: "pad RS", 0x322677a36bb6d2e3: "same"}
+         0x6a935ef58534aa9c: "pad R2", 0xc61ef1e2a4605f16: "pad L1", 0x5e41bde99c04d051: "pad RS", 0x322677a36bb6d2e3: "same"}
 FONT = 0x22000  # a font's chunk in a .p3d file
 
 # ---- names: gpu::Hash in sdk/runtime/gpu/shaders.cpp and texturedumper::Key
@@ -254,8 +254,8 @@ SHAPES = {"cross": (128, 176, 232, 255), "circle": (236, 92, 84, 255), "square":
 BUTTONS = {"ex": "cross", "x": "cross", "cross": "cross", "circle": "circle", "square": "square", "trangle": "triangle",
            "triangle": "triangle", "start": "options", "select": "select", "back": "select", "r1": "R2", "l1": "L2", "r2": "R1",
            "l2": "L1", "r3": "R3", "l3": "L3"}
-# drawings of the whole controller, with an arrow to one part of it
-TUTORIAL = {"tutorial_analog_controller": "pad", "tutorial_analog_controller_r1": "pad R2", "tutorial_analog_controller_l1": "pad L2",
+# drawings of the whole controller, with an arrow to one part of it. Only the look tutorial shows them, and there L1 and L2 both work
+TUTORIAL = {"tutorial_analog_controller": "pad", "tutorial_analog_controller_r1": "pad R2", "tutorial_analog_controller_l1": "pad L1",
             "tutorial_analog_controller_r2": "pad R1", "tutorial_analog_controller_l2": "pad L1", "tutorial_analog_controller_r": "pad RS",
             "tutorial_analog_controller_l": "pad LS", "pause_menu_icons_controller": "same"}  # this one is a d-pad: any console's
 # the prompt font's other buttons have no names or known keys: how each looks as 12 by 12 levels of grey
@@ -815,7 +815,7 @@ def main():
                         print(f"    {len(pair)} of them to look at: {a.out.parent / name}" + (" (the disc's left, the mod's right)" if name == "from_mod.png" else ""))
                 if not used:
                     print("    NOTHING was taken from the mod: the textures below are the disc's own, upscaled")
-                elif len(unlike) > len(used):
+                elif len(unlike) > len(used) and not a.trust_names:
                     print("    many look different: to use those too, run this again with --trust-names at the end")
                 for k, why in zip(keys, got):
                     if why == "used":
