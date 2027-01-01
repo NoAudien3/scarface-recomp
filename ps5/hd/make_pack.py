@@ -508,11 +508,29 @@ def plain(name):
     return re.sub(r"\.(tga|bmp|png|dds|jpg|jpeg|tif|tiff)$", "", name.strip().lower())
 
 
+LOOSE = ".png", ".dds", ".tga", ".bmp", ".jpg", ".jpeg"
+ARCHIVES = ".zip", ".rar", ".7z"
+
+
+def check_folder(folder):
+    """stops, before the long work, when there is nothing to take pictures from"""
+    f = Path(folder)
+    if not f.is_dir():
+        sys.exit(f"There is no folder {folder}\nNothing was changed. Give --pictures the mod's own folder, in quotes when its name has spaces.")
+    files = [p for p in f.rglob("*") if p.is_file()]
+    if any(p.suffix.lower() in (".p3d", ".rcf", *LOOSE) for p in files):
+        return
+    packed = [p.name for p in files if p.suffix.lower() in ARCHIVES]
+    sys.exit(f"{folder} holds no .p3d, .rcf or picture files.\nNothing was changed. " +
+             (f"Extract {packed[0]} first, and give the folder it makes." if packed else "Is it the mod's folder?"))
+
+
 def folder_pictures(folder, ga, media, wanted):
-    """{name: [picture bytes]} for the wanted names, biggest first"""
-    out = {}
+    """{name: [picture bytes]} for the wanted names, and how many files and pictures were looked at"""
+    out, files, seen = {}, 0, [0]
 
     def add(name, data):
+        seen[0] += 1
         if plain(name) in wanted:
             out.setdefault(plain(name), []).append(data)
 
@@ -533,14 +551,15 @@ def folder_pictures(folder, ga, media, wanted):
             pass
     for f in sorted(p for p in Path(folder).rglob("*") if p.is_file()):
         ext = f.suffix.lower()
+        files += ext in (".p3d", ".rcf", *LOOSE)
         if ext == ".p3d":
             p3d(f.read_bytes())
         elif ext == ".rcf":
             with open(f, "rb") as r:
                 ga._rcf_file(f.name, r, 0, Want(), lambda: False, print)
-        elif ext in (".png", ".dds"):
+        elif ext in LOOSE:
             add(re.sub(r"^\d+x\d+_[0-9a-f]{16}_", "", f.stem), f.read_bytes())
-    return out
+    return out, files, seen[0]
 
 
 def grey(band, n):
@@ -558,7 +577,7 @@ def alike(a, b, n=16):
     return one(a.convert("RGB").convert("L"), b.convert("RGB").convert("L")), one(a.getchannel("A"), b.getchannel("A"))
 
 
-def upright(old, im):
+def upright(old, im, least=0.8):
     """im the same way up as the disc's picture, or None when it is other art. The disc's begin with their bottom row;
     a mod's may not, and a logo or a sign looks much the same either way when it is small"""
     def fine(p):
@@ -566,13 +585,14 @@ def upright(old, im):
     im = max((im, turned(im)), key=fine)
     shades, alpha = alike(old, im)
     # one colour throughout: its shape is in the alpha
-    return im if (shades if shades is not None else 1.0 if alpha is None else alpha) > 0.8 else None
+    return im if (shades if shades is not None else 1.0 if alpha is None else alpha) > least else None
 
 
 def from_folder(job):
-    """the best picture of the same name and art as the disc's, bigger than it; the PC game's tones made the Xbox's"""
-    dds, bodies, curve, cap, path = job
-    old, best = picture(dds), None
+    """the best picture of the same name and art as the disc's, bigger than it; the PC game's tones made the Xbox's.
+    Returns what became of it: "used", or why none was"""
+    dds, bodies, curve, cap, path, least = job
+    old, best, why = picture(dds), None, "unreadable"
     for body in bodies:
         try:
             im = Image.open(io.BytesIO(body))
@@ -581,10 +601,13 @@ def from_folder(job):
         except Exception:
             continue
         if im.width * im.height > (best.width * best.height if best else old.width * old.height):
-            best = upright(old, im) or best
+            best = upright(old, im, least) or best
+            why = "other art"
+        elif why == "unreadable":
+            why = "no bigger"
     if not best:
         path.unlink(missing_ok=True)  # one an earlier version took
-        return False
+        return why
     # a mod may keep something else in its alpha: the Xbox's draws would show a wall through it, or not at all
     alpha = best.getchannel("A")
     was, now = (np.asarray(x, float) for x in (old.getchannel("A"), alpha.resize(old.size, Image.BOX)))
@@ -594,7 +617,7 @@ def from_folder(job):
         r, g, b, a = best.split()
         best = Image.merge("RGBA", [c.point(list(curve)) for c in (r, g, b)] + [a])
     write_dds(path, fit(best, old, cap))
-    return True
+    return "used"
 
 
 def fit(im, old, cap):
@@ -693,6 +716,7 @@ def main():
     ap.add_argument("iso")
     ap.add_argument("--buttons-only", action="store_true")
     ap.add_argument("--pictures", metavar="FOLDER", help="pictures to use where their names and art match")
+    ap.add_argument("--trust-names", action="store_true", help="use --pictures of the same name even when the art was redrawn and looks quite different")
     ap.add_argument("--no-upscale", action="store_true", help="only the buttons and --pictures")
     ap.add_argument("--keep-tones", action="store_true", help="--pictures already have the Xbox's darker tones")
     ap.add_argument("--max-size", type=int, default=1024, help="longest side of a new texture (1024)")
@@ -702,6 +726,8 @@ def main():
     a = ap.parse_args()
     if not Path(a.iso).is_file():
         sys.exit(f"{a.iso} is not there")
+    if a.pictures and not a.buttons_only:
+        check_folder(a.pictures)
     ga, media = explorer()
     pack = a.out / "replacement"
     for d in ("buttons", "pictures", "upscaled"):
@@ -750,15 +776,30 @@ def main():
         rest = {k: v for k, v in found.items() if k not in taken and max(v[1], v[2]) >= 16 and max(v[1], v[2]) * 2 <= a.max_size}
         with ProcessPoolExecutor() as pool:
             if a.pictures:
-                have = folder_pictures(a.pictures, ga, media, {plain(n) for v in rest.values() for n in v[4]})
+                have, files, seen = folder_pictures(a.pictures, ga, media, {plain(n) for v in rest.values() for n in v[4]})
                 pics = {k: [b for n in {plain(n) for n in v[4]} for b in have.get(n, ())] for k, v in rest.items()}
                 keys = [k for k in rest if pics[k]]
                 curve = None if a.keep_tones else media.XBOX_CURVE
-                got = list(pool.map(from_folder, [(rest[k][3], pics[k], curve, a.max_size, path("pictures", k)) for k in keys],
+                got = list(pool.map(from_folder, [(rest[k][3], pics[k], curve, a.max_size, path("pictures", k), 0.3 if a.trust_names else 0.8) for k in keys],
                                     chunksize=4))
-                print(f"  {sum(got):,} textures from {a.pictures}")
-                for k, ok in zip(keys, got):
-                    if ok:
+                count = {why: got.count(why) for why in ("used", "no bigger", "other art", "unreadable")}
+                print(f"  the mod: {files:,} files, {seen:,} pictures in them, {len(keys):,} of the game's textures have one of their name")
+                print(f"    USED: {count['used']:,}    left out: {count['no bigger']:,} no bigger than the disc's, {count['other art']:,} that look "
+                      f"different, {count['unreadable']:,} that cannot be read")
+                used, unlike = ([k for k, g in zip(keys, got) if g == why] for why in ("used", "other art"))
+                for some, name in ((used, "from_mod.png"), (unlike, "mod_looks_different.png")):
+                    some = some[::max(len(some) // 80, 1)][:80]
+                    pair = [(rest[k][0], picture(rest[k][3]), Image.open(path("pictures", k)).convert("RGBA") if some and name == "from_mod.png" else None) for k in some]
+                    (a.out.parent / name).unlink(missing_ok=True)
+                    if pair:
+                        sheet(pair, a.out.parent / name)
+                        print(f"    {len(pair)} of them to look at: {a.out.parent / name}" + (" (the disc's left, the mod's right)" if name == "from_mod.png" else ""))
+                if not used:
+                    print("    NOTHING was taken from the mod: the textures below are the disc's own, upscaled")
+                elif len(unlike) > len(used):
+                    print("    many look different: to use those too, run this again with --trust-names at the end")
+                for k, why in zip(keys, got):
+                    if why == "used":
                         path("upscaled", k).unlink(missing_ok=True)
             todo = [(k, v[3], path("upscaled", k)) for k, v in rest.items() if not path("pictures", k).exists() and not path("upscaled", k).exists()]
             if a.limit is not None:

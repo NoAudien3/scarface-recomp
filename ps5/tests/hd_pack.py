@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hd_pack.py [out folder]: ps5/hd/make_pack.py on a made-up disc of made-up textures, without its upscaler"""
-import io, shutil, struct, sys
+import contextlib, io, shutil, struct, sys
 from pathlib import Path
 
 import numpy as np
@@ -125,7 +125,20 @@ stale = out / "textures/replacement/upscaled" / f"32x32_{by_name['page_1']:016x}
 stale.parent.mkdir(parents=True, exist_ok=True)
 stale.write_bytes(b"old")
 sys.argv = ["make_pack.py", str(out / "game.iso"), "--pictures", str(mod), "--out", str(out / "textures")]
-M.main()
+for bad, says in ((out / "nowhere", "There is no folder"), (out / "zipped", "Extract mod.zip first")):  # before anything is made
+    if "zip" in says:
+        bad.mkdir(exist_ok=True), (bad / "mod.zip").write_bytes(b"PK")
+    try:
+        M.check_folder(str(bad))
+        raise AssertionError(bad)
+    except SystemExit as e:
+        assert says in str(e), e
+said = io.StringIO()
+with contextlib.redirect_stdout(said):
+    M.main()
+print(said.getvalue())
+assert "USED: 3    left out: 0 no bigger than the disc's, 2 that look different" in said.getvalue(), "what became of the mod"
+assert (out / "from_mod.png").exists() and (out / "mod_looks_different.png").exists()
 pack = {int(p.stem.split("_")[1], 16): p for p in (out / "textures").rglob("*.dds")}
 assert len(pack) == 27 and not stale.exists(), len(pack)
 # buttons are drawn in the order the old art was stored in: this disc's begin with the bottom row, page_2 does not
