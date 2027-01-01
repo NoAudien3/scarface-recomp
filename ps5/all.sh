@@ -94,7 +94,10 @@ fi
 note "mod:      $MOD"
 # the home screen's music: a file of your own, or a song from the disc
 [ -n "$SONG" ] || SONG=$(cat "$KEEP/song" 2>/dev/null || true)
-SOUND=; for f in "$DOWNLOADS"/{snd0.at9,theme.wav,theme.mp3}; do [ ! -f "$f" ] || { SOUND=$f; break; }; done
+SOUND=  # Windows hides endings, so theme.mp3.mp3 is one too; the last is what the film's closing music is sold as
+for n in 'snd0.at9' 'theme.*' '*end title*'; do
+    [ -n "$SOUND" ] || SOUND=$(find "$DOWNLOADS" -maxdepth 1 -type f -iname "$n" 2>/dev/null | grep -iE '\.(at9|mp3|m4a|wav|flac|ogg|wma|aac)$' | sort | head -1 || true)
+done
 if [ -z "$SOUND$SONG" ]; then
     note "Music for the home screen:"
     note "  1  the film composer's own music (Giorgio Moroder)"

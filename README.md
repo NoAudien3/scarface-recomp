@@ -37,7 +37,7 @@ VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV
 
 It installs the tools, makes the textures and the home screen music, builds the game, and leaves one folder, `PPSA77381`, with everything in it. It can
 also copy it to the PS5 over FTP. Double-click it again for updates. It asks once
-which song from your disc the home screen plays; a `theme.wav`, `theme.mp3` or `snd0.at9` in Downloads goes before those. Or do it by hand:
+which song from your disc the home screen plays; a song of yours named `theme` (mp3, m4a, wav, flac) in Downloads goes before those. Or do it by hand:
 
 Every grey box is pasted into the Ubuntu window. On Linux, skip step 1.
 
