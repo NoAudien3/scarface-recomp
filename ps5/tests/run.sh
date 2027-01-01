@@ -56,6 +56,8 @@ grep -q "images in .*textures.pack" "$O/run/vulkan2.25.txt" || { echo "textures.
 echo "Vulkan renderer tests passed"
 python3 "$R/ps5/tests/hd_pack.py" "$O/pack" > "$O/pack.txt" 2>&1 || { tail -20 "$O/pack.txt"; exit 1; }
 tail -1 "$O/pack.txt"
+python3 "$R/ps5/tests/theme.py" "$O/theme" > "$O/theme.txt" 2>&1 || { tail -20 "$O/theme.txt"; exit 1; }
+tail -1 "$O/theme.txt"
 # the title that tries out a console, on Linux with the harness's sound and controller
 clang++ $V -I"$R/src" -I"$O/vulkan/generated/game" -c "$R/ps5/tests/check.cpp" -o "$O/check.o"
 clang++ "$O/check.o" $(ls "$VO"/*.o | grep -v 'main_test\|null_texturedumper') $GLSL -ldl -lpthread -o "$O/check_linux"

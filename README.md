@@ -35,8 +35,9 @@ VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV
 2. Download [Make-Scarface-PS5.bat](https://github.com/NoAudien3/scarface-recomp/raw/main/Make-Scarface-PS5.bat) and
    double-click it.
 
-It installs the tools, makes the textures, builds the game, and leaves one folder, `PPSA77381`, with everything in it. It can
-also copy it to the PS5 over FTP. Double-click it again for updates. Or do it by hand:
+It installs the tools, makes the textures and the home screen music, builds the game, and leaves one folder, `PPSA77381`, with everything in it. It can
+also copy it to the PS5 over FTP. Double-click it again for updates. It asks once
+which song from your disc the home screen plays; a `theme.wav`, `theme.mp3` or `snd0.at9` in Downloads goes before those. Or do it by hand:
 
 Every grey box is pasted into the Ubuntu window. On Linux, skip step 1.
 

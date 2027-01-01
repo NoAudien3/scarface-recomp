@@ -119,3 +119,7 @@ happened in, and a loading screen of more than 40 seconds a `_stuck.txt` with wh
 `ps5/all.sh` does every step and leaves one title folder with the textures in it as `textures.pack`; `Make-Scarface-PS5.bat`
 starts it from Windows. The title reads `textures.pack` from its own folder, then from `/data/scarface`, and only without
 either the files in `/data/scarface/textures/replacement`. An empty folder `/data/scarface/notextures` turns them all off.
+
+`ps5/theme/make_theme.py` makes the music the home screen plays while the title is chosen, `sce_sys/snd0.at9`, from a
+song on the disc or a file of yours. `at9enc.c` beside it writes the ATRAC9. ShadowMountPlus only registers it when it adds the title, so
+a title that is on the home screen already has to be deleted there first.

@@ -68,7 +68,7 @@ def main():
     meta = "/user/appmeta/" + app.name
     # only once the console knows the title: until then its loader makes this folder itself
     if size(ftp, meta + "/param.json") is not None:
-        for n in ("param.json", "icon0.png", "pic0.dds", "pic1.dds"):
+        for n in ("param.json", "icon0.png", "pic0.dds", "pic1.dds", "snd0.at9"):
             if (app / "sce_sys" / n).exists():
                 try:
                     send(ftp, app / "sce_sys" / n, f"{meta}/{n}")

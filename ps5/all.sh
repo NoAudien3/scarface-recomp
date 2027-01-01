@@ -21,7 +21,7 @@ mkdir -p "$KEEP"
 step "1 of 6: tools and the newest version"
 need="git curl make cmake build-essential clang lld clang-18 lld-18 llvm-18-dev libclang-18-dev libclang-cpp18-dev libclc-18-dev
  libclang-rt-18-dev libllvmspirvlib-18-dev llvm-spirv-18 spirv-tools glslang-tools bison flex ninja-build python3-mako
- python3-yaml python3-pil python3-numpy rsync unzip wget pkg-config pipx bsdextrautils"
+ python3-yaml python3-pil python3-numpy ffmpeg rsync unzip wget pkg-config pipx bsdextrautils"
 if [ -z "$SKIP_APT" ]; then
     missing=
     for p in $need; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || missing+=" $p"; done
@@ -92,6 +92,19 @@ if [ "$MOD" != none ] && [ ! -d "$MOD" ]; then
 fi
 [ "$MOD" = none ] || echo "$MOD" > "$KEEP/mod"
 note "mod:      $MOD"
+# the home screen's music: a file of your own, or a song from the disc
+[ -n "$SONG" ] || SONG=$(cat "$KEEP/song" 2>/dev/null || true)
+SOUND=; for f in "$DOWNLOADS"/{snd0.at9,theme.wav,theme.mp3}; do [ ! -f "$f" ] || { SOUND=$f; break; }; done
+if [ -z "$SOUND$SONG" ]; then
+    note "Music for the home screen:"
+    note "  1  the film composer's own music (Giorgio Moroder)"
+    note "  2  Push It to the Limit"
+    note "  3  She's on Fire, without singing"
+    note "  4  none"
+    case $(ask "Type a number and press Enter (only Enter is 1): ") in 2*) SONG=limit ;; 3*) SONG=fire ;; 4*) SONG=none ;; *) SONG=moroder ;; esac
+fi
+[ -z "$SONG" ] || echo "$SONG" > "$KEEP/song"
+note "music:    ${SOUND:-$SONG}"
 # the home screen's pictures: icon0.png, pic0.dds and pic1.dds
 if [ -z "$PICTURES" ]; then
     z=$(find "${places[@]}" -maxdepth 2 -type f -iname '*scarface-pictures*.zip' -print -quit 2>/dev/null || true)
@@ -118,6 +131,11 @@ OUT=${RESULT:-$DOWNLOADS/Scarface-PS5}; mkdir -p "$OUT"
 APP=$OUT/$ID; rm -rf "$APP.new"; cp -r "out/title/$ID" "$APP.new"
 for f in icon0.png pic0.dds pic1.dds; do [ ! -f "$PICTURES/$f" ] || cp "$PICTURES/$f" "$APP.new/sce_sys/"; done
 cp out/hd/textures.pack "$APP.new/textures.pack"
+if [ -z "$SOUND" ] && [ "$SONG" = none ]; then :
+elif python3 ps5/theme/make_theme.py "$ISO" ${SONG:+--song "$SONG"} ${SOUND:+--sound "$SOUND"}; then
+    cp out/theme/snd0.at9 "$APP.new/sce_sys/"
+    [ ! -f out/theme/theme.wav ] || cp out/theme/theme.wav "$OUT/home screen music.wav"
+else note "no home screen music this time: the rest is fine"; fi
 [ ! -d "$APP" ] || rm -rf "$APP"
 mv "$APP.new" "$APP"
 note "one folder with everything: $APP"
