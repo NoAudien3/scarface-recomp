@@ -1,7 +1,7 @@
 #!/bin/bash
 # all.sh: everything in one go, for Make-Scarface-PS5.bat or by hand: the newest port, textures, the game, its pictures,
 # all in one folder PPSA77381, and that on the console when wanted. Run again for updates: what is done stays done
-#   env, none needed: DOWNLOADS, ISO, MOD (the mod's folder, or none), PS5 (its address, or none), PICTURES (a folder)
+#   env, none needed: DOWNLOADS, ISO, MOD (the mod's folder, or none), PS2 (the PS2's disc, or none), PS5 (its address, or none), PICTURES (a folder)
 set -eo pipefail
 REPO=${REPO:-https://github.com/NoAudien3/scarface-recomp}
 WORK=${WORK:-$HOME/scarface-ps5}; DRIVER=${DRIVER:-$HOME/ps5vulkan}; KEEP=${KEEP:-$HOME/.scarface-ps5}
@@ -62,13 +62,48 @@ if [ -z "$DOWNLOADS" ] && command -v cmd.exe > /dev/null; then
 fi
 DOWNLOADS=${DOWNLOADS:-$HOME}
 places=(); for d in "$DOWNLOADS" "$DOWNLOADS/../Desktop" "$DOWNLOADS/../Documents"; do [ ! -d "$d" ] || places+=("$(realpath "$d")"); done
+# whose disc image a file is: xbox, ps2 or nothing
+disc() { python3 -c 'import sys; sys.path.insert(0, "ps5/hd"); import make_pack; print(make_pack.disc_kind(sys.argv[1]))' "$1" 2>/dev/null || true; }
+found() { find "${places[@]}" -maxdepth 3 -type f \( -iname '*scarface*.iso' -o -iname '*scarface*.bin' -o -iname '*s?[ue]s*211*.iso' \) -size +1M -printf '%s %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-; }
 [ -n "$ISO" ] || ISO=$(cat "$KEEP/iso" 2>/dev/null || true)
 if [ ! -f "$ISO" ]; then
-    ISO=$(find "${places[@]}" -maxdepth 3 -type f -iname '*scarface*.iso' -printf '%s %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2- || true)
+    ISO=
+    while read -r f; do [ "$(disc "$f")" != xbox ] || { ISO=$f; break; }; done < <(found)
     [ -n "$ISO" ] || ISO=$(here "$(ask 'Drag your Xbox Scarface .iso into this window and press Enter: ')")
 fi
 [ -f "$ISO" ] || stop "no disc image. Put scarface.iso in your Downloads folder and start this again."
+[ "$(disc "$ISO")" != ps2 ] || { rm -f "$KEEP/iso"; stop "$ISO is the PS2 disc. The game itself is made from the Xbox one."; }
 echo "$ISO" > "$KEEP/iso"; note "disc:     $ISO"
+# the PS2's disc, for its buttons: an image, a folder with its files, or the disc itself in the PC's drive
+[ -n "$PS2" ] || PS2=$(cat "$KEEP/ps2" 2>/dev/null || true)
+if [ "$PS2" != none ] && [ ! -e "$PS2" ]; then
+    PS2=
+    while read -r f; do [ "$(disc "$f")" != ps2 ] || { PS2=$f; break; }; done < <(found)
+    if [ -z "$PS2" ]; then
+        f=$(find "${places[@]}" -maxdepth 4 -type f -iname system.cnf -ipath '*scarface*' -print -quit 2>/dev/null || true)
+        [ -z "$f" ] || PS2=$(dirname "$f")
+    fi
+    if [ -z "$PS2" ]; then
+        note "For the PS2 buttons: drag your PS2 Scarface .iso in here. With the real disc in the PC's DVD drive,"
+        note "type the drive's letter instead, like D:"
+        PS2=$(ask "Then press Enter (or only Enter to go without): ")
+        case $PS2 in
+            '') PS2=none ;;
+            [A-Za-z]:|[A-Za-z]:\\)
+                l=${PS2:0:1}; at=/mnt/${l,,}
+                if [ -z "$(ls -A "$at" 2>/dev/null)" ]; then sudo mkdir -p "$at"; sudo mount -t drvfs "${l^^}:" "$at" || stop "that drive cannot be read from here. Make an .iso of the disc, and drag that in."; fi
+                [ -n "$(find "$at" -maxdepth 1 -iname system.cnf -print -quit)" ] || stop "there is no PS2 disc in drive ${l^^}:"
+                note "copying the disc's files once: about 4 GB, some minutes"
+                PS2=$KEEP/ps2disc; rm -rf "$PS2"; mkdir -p "$PS2.part"
+                (cd "$at" && find . -type f \( -iname '*.rcf*' -o -iname '*.p3d*' -o -iname system.cnf \) -exec cp --parents -t "$PS2.part" {} +)
+                chmod -R u+w "$PS2.part"; mv "$PS2.part" "$PS2" ;;
+            *) PS2=$(here "$PS2")
+                [ -d "$PS2" ] || { [ -f "$PS2" ] && [ "$(disc "$PS2")" = ps2 ]; } || stop "$PS2 is not a PS2 disc image (.iso). If it is packed (.zip, .7z), extract it first." ;;
+        esac
+    fi
+fi
+[ "$PS2" = none ] || echo "$PS2" > "$KEEP/ps2"
+note "PS2 disc: $PS2"
 
 holds() { [ -n "$(find "$1" -type f \( -iname '*.p3d' -o -iname '*.rcf' -o -iname '*.dds' -o -iname '*.png' -o -iname '*.tga' \) -print -quit 2>/dev/null)" ]; }
 [ -n "$MOD" ] || MOD=$(cat "$KEEP/mod" 2>/dev/null || true)
@@ -122,6 +157,7 @@ fi
 step "4 of 6: textures"
 note "The first time this can take hours. You can close the window and start again later: it goes on where it was."
 pics=(); [ "$MOD" = none ] || pics=(--pictures "$MOD" --trust-names)
+[ "$PS2" = none ] || pics+=(--ps2 "$PS2")
 pack() { python3 "${PACK_TOOL:-ps5/hd/make_pack.py}" "$ISO" "${pics[@]}" "$@" 2>&1 | tee "$KEEP/textures.txt"; }
 if ! pack $PACK_ARGS; then
     note "upscaling did not work here: going on with the buttons, the mod and what was upscaled before"
@@ -134,6 +170,7 @@ OUT=${RESULT:-$DOWNLOADS/Scarface-PS5}; mkdir -p "$OUT"
 APP=$OUT/$ID; rm -rf "$APP.new"; cp -r "out/title/$ID" "$APP.new"
 for f in icon0.png pic0.dds pic1.dds; do [ ! -f "$PICTURES/$f" ] || cp "$PICTURES/$f" "$APP.new/sce_sys/"; done
 cp out/hd/textures.pack "$APP.new/textures.pack"
+[ ! -s out/hd/words.txt ] || cp out/hd/words.txt "$APP.new/words.txt"
 if [ -z "$SOUND" ] && [ "$SONG" = none ]; then :
 elif python3 ps5/theme/make_theme.py "$ISO" ${SONG:+--song "$SONG"} ${SOUND:+--sound "$SOUND"}; then
     cp out/theme/snd0.at9 "$APP.new/sce_sys/"
@@ -145,7 +182,7 @@ note "one folder with everything: $APP"
 
 # what to send when the mod's pictures do not show
 {
-    echo "version $(git log -1 --format=%h), made $(date '+%F %H:%M')"; echo "disc $(stat -c %s "$ISO") bytes"; echo "mod: ${MOD##*/}"
+    echo "version $(git log -1 --format=%h), made $(date '+%F %H:%M')"; echo "disc $(stat -c %s "$ISO") bytes"; echo "mod: ${MOD##*/}"; echo "PS2 disc: ${PS2##*/}"
     if [ "$MOD" != none ]; then
         echo; echo "its files by kind:"; find "$MOD" -type f -printf '%f\n' | sed 's/.*\.//' | tr A-Z a-z | sort | uniq -c | sort -rn | head -12
         echo; echo "some of them:"; find "$MOD" -type f -printf '%s %P\n' | sort -rn | head -40
@@ -153,6 +190,7 @@ note "one folder with everything: $APP"
     echo; tr '\r' '\n' < "$KEEP/textures.txt" | grep -v '[0-9]%' | sed "s#$HOME#~#g"
 } > "$OUT/report.txt" 2>&1 || true
 for f in from_mod.png mod_looks_different.png; do rm -f "$OUT/$f"; [ "$MOD" = none ] || [ ! -f "out/hd/$f" ] || cp "out/hd/$f" "$OUT/$f"; done
+for f in buttons.png ps2_pictures.png; do rm -f "$OUT/$f"; [ "$PS2" = none ] || [ ! -f "out/hd/$f" ] || cp "out/hd/$f" "$OUT/$f"; done
 note "a report of what was used: $OUT/report.txt"
 
 step "6 of 6: onto the PS5"
@@ -169,6 +207,6 @@ case $PS5 in
 esac
 
 step "DONE"
-grep -h "USED:\|NOTHING was taken\|--trust-names" "$KEEP/textures.txt" || true
+grep -h "FROM THE PS2\|USED:\|NOTHING was taken\|--trust-names" "$KEEP/textures.txt" || true
 [ -z "$HALF" ] || note "Not every texture was upscaled: the text further up says why."
 if [ -z "$NO_EXPLORER" ] && command -v explorer.exe > /dev/null; then (cd "$OUT" && explorer.exe .) || true; fi

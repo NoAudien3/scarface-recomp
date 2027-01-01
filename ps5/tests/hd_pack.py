@@ -71,7 +71,7 @@ buttons = [(n, 32, 32, dds(art(32, 32, i, True), "DXT3")) for i, n in enumerate(
            "Ps2_start.tga", "Ps2_select.tga", "Ps2_L1.tga", "Ps2_L2.tga", "Ps2_L3.tga", "Ps2_R1.tga", "Ps2_R2.tga", "Ps2_R3.tga", "Ps2_dpad.tga"])]
 # a prompt font: a letter page, copies of two buttons (one stored the other way up) and an icon nobody knows
 face = lambda kind: M.turned(M.draw_button(kind, 128)).resize((32, 32), Image.LANCZOS)
-faces = [(n, 32, 32, dds(face(k), "DXT3")) for n, k in (("Ps2_x.tga", "cross"), ("Ps2_triangle.tga", "triangle"), ("Ps2_l1.png", "L2"))]
+faces = [(n, 32, 32, dds(face(k), "DXT3")) for n, k in (("Ps2_x.tga", "cross"), ("Ps2_triangle.tga", "triangle"), ("Ps2_l1.png", "L1"))]
 faces.append(("tutorial_analog_controller_R.tga", 128, 128, dds(M.turned(M.draw_button("pad RS", 256)).resize((128, 128), Image.LANCZOS), "DXT3")))
 font = [("page_0", 128, 64, dds(art(128, 64, 50, True), "DXT3")), ("page_1", 32, 32, dds(face("triangle"), "DXT5")),
         ("page_2", 32, 32, dds(M.turned(face("triangle")), "DXT5")), ("page_3", 32, 32, dds(art(32, 32, 77, True).rotate(90), "DXT5"))]
@@ -98,7 +98,7 @@ see_through = lambda im: (im.putalpha(9), im)[1]  # another use of the alpha
 (mod / "town.p3d").write_bytes(p3d([("wall.tga", 256, 256, png(light)), ("sign.tga", 256, 128, png(art(256, 128, 40).transpose(Image.FLIP_LEFT_RIGHT))),
                                    ("title.tga", 512, 256, png(title(4))), ("floor.tga", 256, 256, png(see_through(art(256, 256, 33).point(lambda v: round(255 * (v / 255) ** (1 / 1.33))))))]))
 
-found, fonts = M.read_disc(out / "game.iso", ga, media)
+found, fonts, places, lines = M.read_disc(out / "game.iso", ga, media)
 # the same disc as a whole dump: a DVD-video partition first
 with open(out / "whole.iso", "wb") as f:
     f.seek(16 * 2048), f.write(b"\x01CD001\x01")
@@ -146,7 +146,7 @@ for name, want in (("Ps2_triangle.tga", True), ("page_1", True), ("page_2", Fals
     p = pack[by_name[name]]
     assert p.parent.name == "buttons", (name, p)
     got = Image.open(p).convert("RGBA")
-    kind = "pad RS" if "tutorial" in name else "L2" if "l1" in name else "triangle"
+    kind = "pad RS" if "tutorial" in name else "L1" if "l1" in name else "triangle"
     fresh = M.draw_button(kind, 512).resize(got.size, Image.LANCZOS)
     down, up = M.closeness(got, M.turned(fresh)), M.closeness(got, fresh)
     print(f"  {name}: {'bottom' if down < up else 'top'} row first, {min(down, up):.1f} against {max(down, up):.1f}")
@@ -179,4 +179,93 @@ assert one[:8] == b"SCTXPK1\n" and count == len(pack)
 for i in range(count):
     key, at, size = struct.unpack_from("<3Q", one, 16 + 24 * i)
     assert one[at:at + size] == pack[key].read_bytes(), key
+
+
+# ---- the PS2's disc: the same places, its own art, 8-bit pictures in the GS's order
+def p3di(im, n=None):
+    im = im.resize((n, n)) if n else im
+    pal = im.convert("RGB").quantize(255)
+    idx, clear = np.asarray(M.turned(pal)).copy(), np.asarray(M.turned(im).getchannel("A")) < 128
+    idx[clear] = 255
+    colours = (pal.getpalette() + [0] * 768)[:765]
+    table = [bytes((*colours[i * 3:i * 3 + 3], 128)) for i in range(255)] + [bytes(4)]
+    table = b"".join(table[media._ps2_csm1(i)] for i in range(256))
+    flat, order = idx.reshape(-1), media._ps2_order(*im.size, 8) if media._ps2_swizzled(*im.size, 8) else range(idx.size)
+    stored = bytearray(idx.size)
+    for i, at in enumerate(order):
+        stored[at] = flat[i]
+    return b"P3DI" + struct.pack("<6I", 1, *im.size, 8, 1024, idx.size) + table + bytes(stored)
+
+
+def ps2_iso(files, path):
+    record = lambda name, at, size, folder: (lambda n: struct.pack("<BBIIII7sBBBHHB", 33 + len(n) + (1 - len(n) % 2), 0, at, int.from_bytes(at.to_bytes(4, "big"), "little"), size,
+        int.from_bytes(size.to_bytes(4, "big"), "little"), bytes(7), 2 * folder, 0, 0, 1, 256, len(n)) + n + bytes(1 - len(n) % 2))(name)
+    table, data, at = record(b"\0", 17, 2048, 1) + record(b"\1", 17, 2048, 1), b"", 18
+    for name, body in files:
+        table += record(name.encode() + b";1", at, len(body), 0)
+        data += body + bytes(-len(body) % 2048)
+        at += (len(body) + 2047) // 2048
+    volume = bytearray(2048)
+    volume[:6], volume[8:40], volume[156:190] = b"\x01CD001", b"PLAYSTATION".ljust(32), record(b"\0", 17, 2048, 1)
+    path.write_bytes(bytes(16 * 2048) + volume + table.ljust(2048, b"\0") + data)
+
+
+def bible(lines):
+    import p3d as P
+    lines = sorted((P.name_key(k), v) for k, v in lines.items())
+    body, starts = b"", []
+    for _, v in lines:
+        starts.append(len(body)), (body := body + v.encode("utf-16-le") + b"\0\0")
+    own = text("words") + b"E" + struct.pack("<3I", len(lines), 0x1003F, len(body)) + struct.pack(f"<{len(lines)}I", *(k for k, _ in lines)) + struct.pack(f"<{len(lines)}I", *starts) + body
+    return b"P3D\xff" + struct.pack("<II", 12, 24 + len(own)) + chunk(0x1800E, own)
+
+
+def made(kind, n=128):  # the made-up PS2's art: the port's, tinted, so that it can be told from it
+    im = M.draw_button(kind, n)
+    r, g, b, a = im.split()
+    return Image.merge("RGBA", (r, g, b.point(lambda v: 255 - v), a))
+
+
+elsewhere = Image.new("RGBA", (128, 128), (232, 238, 232, 0))  # a controller that is smaller, and not in the middle
+elsewhere.paste(M.draw_button("pad RS", 100), (4, 24))
+menu = [("layout.tga", 128, 64, dds(art(128, 64, 60), "DXT1")), ("same.tga", 64, 64, dds(M.turned(art(64, 64, 61)), "DXT1"))]
+menu2 = [("layout.tga", 128, 64, p3di(art(128, 64, 60).transpose(Image.FLIP_LEFT_RIGHT))), ("same.tga", 64, 64, p3di(art(64, 64, 61)))]
+faces2 = [("Ps2_x.tga", 32, 32, p3di(made("cross"), 32)), ("Ps2_triangle.tga", 32, 32, p3di(made("triangle"), 32)), ("Ps2_L1.tga", 64, 64, p3di(made("L1"), 64)),
+          ("Ps2_circle.tga", 32, 32, p3di(made("circle"), 32)), ("tutorial_analog_controller_R.tga", 128, 128, p3di(elsewhere))]
+# the prompt font's pages have no names of their own; the unknown icon's is the PS2's L2
+font2 = [("page_0", 128, 64, p3di(art(128, 64, 51))), ("page_1", 32, 32, p3di(made("triangle"), 32)), ("page_2", 32, 32, p3di(M.turned(made("triangle")), 32)), ("page_3", 32, 32, p3di(made("L2"), 32))]
+says = lambda a, x, m: bible({"BUTTON_TEXT_L1": a, "BUTTON_TEXT_X": x, "SAVING": m, "SAME": "Press any button"})
+inside = lambda prompts, font, menu, words: rcf.build_rcf([("frontend/font.p3d", p3d(prompts, font)), ("frontend/pause.p3d", p3d(menu)), ("textbible/platform_textbible_e.p3d", words)])
+iso([("cement.rcf", inside(buttons + faces, font, menu, says("the left trigger", "the A button", "Xbox hard disk"))), ("default.xbe", b"XBEH")], out / "xbox.iso")
+ps2 = inside(faces2, font2, menu2, says("the L1 button", "the X button", "memory card (8MB)"))
+ps2_iso([("SYSTEM.CNF", b"BOOT2"), ("CEMENT.RCF", ps2)], out / "ps2.iso")
+assert (M.disc_kind(out / "xbox.iso"), M.disc_kind(out / "ps2.iso"), M.disc_kind(out / "textures.pack")) == ("xbox", "ps2", "")
+(out / "ps2").mkdir(exist_ok=True), (out / "ps2/CEMENT.RCF").write_bytes(ps2)
+by_name = {v[0]: k for k, v in M.read_disc(out / "xbox.iso", ga, media)[0].items()}
+M.KNOWN = {by_name["Ps2_ex.tga"]: "cross"}
+packs = []
+for disc in (out / "ps2.iso", out / "ps2"):
+    sys.argv = ["make_pack.py", str(out / "xbox.iso"), "--ps2", str(disc), "--no-upscale", "--out", str(out / "both/textures")]
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        M.main()
+    packs.append((out / "both/textures.pack").read_bytes())
+print(said.getvalue())
+assert packs[0] == packs[1], "a folder gives the same as the disc"
+import p3d as P
+assert (out / "both/words.txt").read_text().splitlines() == sorted(f"{P.name_key(k):08x} {v}" for k, v in {"BUTTON_TEXT_L1": "the L1 button", "BUTTON_TEXT_X": "the X button"}.items())
+pack = {int(p.stem.split("_")[1], 16): p for p in (out / "both/textures").rglob("*.dds")}
+see = lambda name: M.picture(pack[by_name[name]].read_bytes())
+for name, kind, flip in (("Ps2_ex.tga", "cross", 1), ("Ps2_circle.tga", "circle", 1), ("Ps2_l1.png", "L1", 1), ("page_1", "triangle", 1), ("page_2", "triangle", 0), ("page_3", "L2", 1)):
+    # what the picture has, less its place in the frame
+    got = M.trim(M.turned(see(name)) if flip else see(name))
+    theirs, ours = (M.closeness(got, M.trim(f(kind, 128))) for f in (made, M.draw_button))
+    print(f"  {name}: {theirs:.1f} from the PS2's, {ours:.1f} from the port's own")
+    assert theirs < 12 and theirs * 2 < ours, name
+assert by_name["page_0"] not in pack and by_name["same.tga"] not in pack, "letters and pictures that agree are left alone"
+assert M.alike(M.turned(see("layout.tga")), art(128, 64, 60).transpose(Image.FLIP_LEFT_RIGHT))[0] > 0.95, "a menu's other picture"
+got = M.turned(see("tutorial_analog_controller_R.tga"))
+a, b = M.red_spot(got), M.red_spot(M.draw_button("pad RS", 128))
+print("  the stick at", a, "of 256, and", b, "of 128; the controller in", got.getchannel("A").getbbox())
+assert abs(a[0] / 2 - b[0]) < 1.5 and abs(a[1] / 2 - b[1]) < 1.5
 print("texture pack test passed")

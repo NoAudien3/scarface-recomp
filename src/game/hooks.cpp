@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstring>
 #include <initializer_list>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -1275,17 +1276,30 @@ void SayPs5Ascii(uint8_t* mem_base, uint32_t src) {
     if (length >= 4 && length < kLongestLine && mem::IsCommitted(src + length)) words::SayPs5(mem_base + src, length);
 }
 
-// The button names of BUTTON_TEXT_ lines, kept in guest memory: a line can be longer than the game's own.
+// What the PS2's disc calls a button, or else the port's name for it in BUTTON_TEXT_ lines. Kept in guest memory: a line
+// can be longer than the game's own.
 uint32_t PlayStationName(uint8_t* mem_base, uint32_t token, uint32_t plain) {
     static std::mutex lock;
     static std::unordered_map<std::u16string, uint32_t> made;
-    constexpr uint32_t kLongestName = 64, kNames = 64;
-    if (!AsciiStartsWith(mem_base, token, "BUTTON_TEXT_")) return 0;
-    uint32_t length = WideLength(mem_base, plain, kLongestName);
-    if (!length) return 0;
-    std::u16string text;
-    for (uint32_t i = 0; i < length; i++) text += char16_t(WideAt(mem_base, plain, i));
-    std::u16string name = words::Button(text);
+    static const std::unordered_map<uint32_t, std::u16string> ps2 = [] {
+        std::ifstream file("/app0/words.txt");
+        auto lines = words::Lines(file);
+        LOGI("words: %u lines of the PS2's disc", uint32_t(lines.size()));
+        return lines;
+    }();
+    constexpr uint32_t kLongestName = 64, kNames = 256;
+    std::u16string name;
+    if (!ps2.empty()) {
+        std::string id;
+        while (id.size() <= kLongestName && mem_base[token + id.size()]) id += char(mem_base[token + id.size()]);
+        if (auto line = ps2.find(words::Key(id)); line != ps2.end()) name = line->second;
+    }
+    if (name.empty() && AsciiStartsWith(mem_base, token, "BUTTON_TEXT_")) {
+        uint32_t length = WideLength(mem_base, plain, kLongestName);
+        std::u16string text;
+        for (uint32_t i = 0; i < length; i++) text += char16_t(WideAt(mem_base, plain, i));
+        name = words::Button(text);
+    }
     if (name.empty()) return 0;
     std::lock_guard<std::mutex> l(lock);
     auto it = made.find(name);
@@ -1397,25 +1411,6 @@ X86_FUNC(sub_00194A30) {
 X86_FUNC(sub_0024D900) {
     uint32_t token = X86_MEM32(ctx.esp + 4);
     uint8_t* mem_base = mem::Base();
-
-#ifdef XBE_PS5_TITLE
-    // the look tutorial's triggers are L1 and R1 on the PS5, whose names and glyphs are those of the white and black buttons
-    if (mem_base && token && kbm::LookTutorialActive()) {
-        static constexpr const char* kTokens[][2] = {{"BUTTON_GRAPHIC_L1", "BUTTON_GRAPHIC_L2"}, {"BUTTON_TEXT_L1", "BUTTON_TEXT_L2"},
-                                                     {"BUTTON_GRAPHIC_R1", "BUTTON_GRAPHIC_R2"}, {"BUTTON_TEXT_R1", "BUTTON_TEXT_R2"}};
-        constexpr uint32_t kRoom = 32;
-        static const uint32_t shown = [mem_base] {
-            uint32_t va = mem::AllocSystem(kRoom * 4);
-            for (uint32_t i = 0; va && i < 4; i++) std::strcpy(reinterpret_cast<char*>(mem_base + va + i * kRoom), kTokens[i][1]);
-            return va;
-        }();
-        for (uint32_t i = 0; shown && i < 4; i++) {
-            if (!TokenEquals(mem_base, token, kTokens[i][0])) continue;
-            X86_MEM32(ctx.esp + 4) = token = shown + i * kRoom;
-            break;
-        }
-    }
-#endif
 
     // Resolve the original caption first. It is the glyph string we need to put back when a pad takes over; our label
     // then replaces it only while key prompts are active.

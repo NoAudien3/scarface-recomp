@@ -121,10 +121,16 @@ Use the same disc image you built with, and let it finish copying.
 
 Load your homebrew setup and ShadowMountPlus, then start **Scarface-The World is Yours** from the home screen.
 
+### PS2 buttons
+
+With a PS2 disc of the game as well, the double-click file takes the button and controller pictures, and the buttons' names, from
+it. Put its `.iso` in Downloads beside the Xbox one (any name with "scarface" in it), or type the DVD drive's letter when it asks.
+Without one, the port draws its own. The game itself still comes from the Xbox disc.
+
 ## Controls
 
-The Xbox buttons are on the matching PlayStation ones: cross is A, circle B, square X, triangle Y. L1 is white, R1 black, L2 and
-R2 the triggers, Options is Start and the touch pad is Back.
+The Xbox buttons are on the matching PlayStation ones: cross is A, circle B, square X, triangle Y. L1 and R1 are the triggers (lock on
+and fire, as on the PS2), L2 is white, R2 black, Options is Start and the touch pad is Back.
 
 ## When something goes wrong
 

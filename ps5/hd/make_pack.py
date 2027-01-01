@@ -12,7 +12,8 @@ It can be stopped and started again: what is done stays done. Out: out/hd/textur
 on the console; the same pictures as files are in out/hd/textures (--out). Needs python3-pil and python3-numpy; fetches Real-ESRGAN and the Scarface
 File Explorer, which reads the disc.
 """
-import argparse, hashlib, io, os, re, shutil, struct, subprocess, sys, urllib.request, zipfile
+import argparse, functools, hashlib, io, os, re, shutil, struct, subprocess, sys, urllib.request, zipfile
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -122,7 +123,8 @@ class Textures:
     """every picture in the .p3d files it is given, once"""
 
     def __init__(self, media):
-        self.media, self.seen, self.found, self.odd = media, set(), {}, 0
+        self.media, self.seen, self.found, self.odd = media, {}, {}, 0
+        self.places = {}  # {key: {(file, name, which of that name in it)}}
         self.fonts = set()  # keys of the small pictures in fonts: a font holds each button as a picture of its own
 
     def font_parts(self, data):
@@ -137,27 +139,45 @@ class Textures:
                     stack.append((at + head, at + total))
         return parts
 
-    def p3d(self, data):
-        fonts = self.font_parts(data)
+    def p3d(self, data, path=""):
+        fonts, nth = self.font_parts(data), Counter()
         for t in self.media.textures(data):
             body = data[t.offset:t.offset + t.size]
             in_font = any(a <= t.offset < b for a, b in fonts)
             names = {n for n in (t.texture, t.name) if n}
             sha = hashlib.sha1(body).digest(), in_font, *sorted(names)
-            if t.kind != "dds" or sha in self.seen:
+            place = path, plain(t.texture or t.name), nth[plain(t.texture or t.name)]
+            nth[place[1]] += 1
+            if t.kind != "dds":
                 continue
-            self.seen.add(sha)
+            if sha in self.seen:
+                for key in self.seen[sha]:
+                    self.places[key].add(place)
+                continue
+            self.seen[sha] = []
             w, h, forms = console_textures(body)
             self.odd += not forms
             for fmt, level in forms:
                 key = texture_key(fmt, w, h, level)
                 self.found.setdefault(key, (t.texture or t.name or "texture", w, h, body, set()))[4].update(names)
+                self.seen[sha].append(key)
+                self.places.setdefault(key, set()).add(place)
                 if in_font and max(w, h) <= 64:
                     self.fonts.add(key)
 
 
+def short(path):
+    """a file's path in the game, whatever archive it is in"""
+    parts = path.lower().replace("\\", "/").split("/")
+    return "/".join(parts[parts.index("frontend"):] if "frontend" in parts else parts[-2:])
+
+
+WORDS = "platform_textbible_e.p3d"  # the lines that name buttons: the only text that differs between the two consoles
+
+
 def read_disc(iso, ga, media):
-    found = Textures(media)
+    """its textures (Textures.found), the keys of those in fonts, where each is, and the file of WORDS"""
+    found, lines = Textures(media), []
 
     class Want(ga.Sink):
         files = 0
@@ -166,7 +186,9 @@ def read_disc(iso, ga, media):
             if path.lower().endswith(".p3d"):
                 data = b"".join(chunks)
                 Want.files += 1
-                found.p3d(data)
+                found.p3d(data, short(path))
+                if path.lower().endswith(WORDS):
+                    lines.append(data)
             return hashlib.sha1(path.encode()).hexdigest()
 
         def same(self, path, size, sha):
@@ -189,7 +211,167 @@ def read_disc(iso, ga, media):
     ga.read_disc(src, Want(), progress, lambda: False)
     print(f"\r  read {Want.files:,} model files: {len(found.found):,} different textures"
           + (f", {found.odd:,} in forms the renderer leaves alone" if found.odd else ""))
-    return found.found, found.fonts
+    return found.found, found.fonts, found.places, lines[0] if lines else b""
+
+
+# ---- the PS2's disc
+
+def disc_kind(path):
+    """"xbox", "ps2" or "": whose disc image a file is"""
+    with open(path, "rb") as f:
+        if any(f.seek(base + 0x10000) and f.read(20) == XBOX_MARK for base in PARTITIONS):
+            return "xbox"
+        f.seek(16 * 2048)
+        head = f.read(40)
+    return "ps2" if head[1:6] == b"CD001" and b"PLAYSTATION" in head[8:40].upper() else ""
+
+
+class Ps2:
+    """the pictures of the PS2's disc that stand where the Xbox's do or are named as buttons, and its words"""
+
+    def __init__(self, path, ga, media, places, names):
+        self.media, self.at, self.names, self.kinds, self.words, self.files = media, {}, {}, {}, b"", 0
+        self.art = functools.lru_cache(maxsize=512)(self.art)
+        ps2 = self
+
+        class Want(ga.Sink):
+            def file(self, path, size, chunks):
+                if path.lower().endswith(".p3d"):
+                    ps2.p3d(b"".join(chunks), path, places, names)
+                return hashlib.sha1(path.encode()).hexdigest()
+
+            def same(self, *a):
+                pass
+        if Path(path).is_dir():
+            for f in sorted(p for p in Path(path).rglob("*") if p.is_file()):
+                if f.suffix.lower() == ".p3d":
+                    self.p3d(f.read_bytes(), str(f), places, names)
+                elif f.suffix.lower() == ".rcf":
+                    with open(f, "rb") as r:
+                        ga._rcf_file(f.name, r, 0, Want(), lambda: False, print)
+        else:
+            ga.read_disc(ga.Source("ps2", Path(path), "disc", "", os.path.getsize(path), "iso"), Want(), lambda at: None, lambda: False)
+
+    def p3d(self, data, path, places, names):
+        self.files += 1
+        if path.lower().endswith(WORDS):
+            self.words = data
+        nth, file = Counter(), short(path)
+        for t in self.media.textures(data):
+            name = plain(t.texture or t.name)
+            place = file, name, nth[name]
+            nth[name] += 1
+            kind = button_for(name) or button_for(plain(t.name))
+            if t.kind == "unknown" or not (place in places or name in names or kind):
+                continue
+            body = data[t.offset:t.offset + t.size]
+            self.at[place] = body
+            self.names.setdefault(name, body)
+            if kind:
+                self.kinds.setdefault(kind, body)
+
+    def art(self, body):
+        return ps2_picture(body, self.media)
+
+    def trusted(self, pages):
+        """the font files whose pictures stand in the same order as the Xbox's: the face buttons, which can be told by
+        looking, are where they should be. pages: [(places, kind)]"""
+        looks = {k: trim(self.art(self.kinds[k]) if k in self.kinds else draw_button(k, 64)) for k in SHAPES}
+        right, all_ = Counter(), Counter()
+        for where, kind in pages:
+            for place in where & self.at.keys() if kind in SHAPES else ():
+                im = trim(self.art(self.at[place]))
+                all_[place[0]] += 1
+                right[place[0]] += min(looks, key=lambda k: min(closeness(im, looks[k]), closeness(turned(im), looks[k]))) == kind
+        return {f for f in all_ if right[f] * 2 > all_[f]}
+
+    def upright(self, im, kind, down):
+        """a font may hold a button upside down. down: the Xbox's begins with its bottom row, as pictures should"""
+        look = trim(self.art(self.kinds[kind]) if kind in self.kinds else draw_button(kind, 64))
+        a, b = (im, turned(im)) if down else (turned(im), im)  # most likely the same in both
+        return b if closeness(trim(b), look) * 1.5 < closeness(trim(a), look) else a
+
+    def button(self, kind, where, names, fonts, down):
+        """(its picture, the right way up, and whether it fills the same frame as the Xbox's) or None"""
+        for place in sorted(where & self.at.keys()):
+            if button_for(place[1]) == kind or place[0] in fonts or "font" not in place[0]:
+                art = self.art(self.at[place])
+                return self.upright(art, kind, down) if place[0] in fonts else art, True
+        for name in sorted(map(plain, names)):
+            if name in self.names and button_for(name) == kind:
+                return self.art(self.names[name]), True
+        return (self.art(self.kinds[kind]), False) if kind in self.kinds else None
+
+
+def ps2_picture(body, media):
+    """the right way up"""
+    if body[:4] == b"P3DI":
+        w, h, rgba = media.decode_p3di(body)
+        return Image.frombytes("RGBA", (w, h), rgba)
+    im = picture(body)
+    return turned(im) if body[:4] == b"DDS " else im
+
+
+def trim(im):
+    return im.crop(im.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() or (0, 0, *im.size))
+
+
+def ps2_button(old, kind, down, art, framed):
+    """the PS2's picture of a button in the place of the Xbox's"""
+    scale = max(1, min(8, 256 // max(old.size)))
+    w, h = old.width * scale, old.height * scale
+    up = turned(old) if down else old
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if kind[:3] == "pad" and kind[4:] in STICKS and (a := red_spot(up)) and (b := red_spot(art)):
+        # the stick where it was, for the arrows the game draws around it, and the rest as large as that leaves room for
+        box = art.getchannel("A").getbbox()
+        part = art.crop(box)
+        at, spot = [v * scale for v in a], (b[0] - box[0], b[1] - box[1])
+        size = min(scale * old.width / art.width, *(room / need for room, need in (
+            (at[0], spot[0]), (at[1], spot[1]), (w - at[0], part.width - spot[0]), (h - at[1], part.height - spot[1])) if need > 0))
+        part = part.resize((max(round(part.width * size), 1), max(round(part.height * size), 1)), Image.LANCZOS)
+        im.paste(part, (round(at[0] - spot[0] * size), round(at[1] - spot[1] * size)))
+    elif framed:
+        im = art.resize((w, h), Image.LANCZOS)
+    else:  # another picture of the same button: no bigger than the old one, in its middle
+        seen = up.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() or (0, 0, *old.size)
+        side = max(seen[2] - seen[0], seen[3] - seen[1]) * scale
+        if kind in ("L2", "R2"):
+            side = max(side, round(min(w, h) * 0.85))
+        part = trim(art)
+        size = side / max(part.size)
+        part = part.resize((max(round(part.width * size), 1), max(round(part.height * size), 1)), Image.LANCZOS)
+        x, y = (seen[0] + seen[2]) * scale // 2 - part.width // 2, (seen[1] + seen[3]) * scale // 2 - part.height // 2
+        im.paste(part, (min(max(x, 0), w - part.width), min(max(y, 0), h - part.height)))
+    return turned(im) if down else im
+
+
+CONTROLS = re.compile(r"ps2|xbox|button|dpad|d_pad|trigger|joystick|thumb|analog|controller")
+
+
+def ps2_other(job):
+    """a menu's picture where the PS2's in the same place is another one. True when it was"""
+    dds, body, least, path = job
+    old = picture(dds)
+    try:
+        art = ps2_picture(body, explorer()[1])
+    except Exception:
+        return False
+    same = [v for v in alike(turned(old), art) if v is not None]
+    if not same or min(same) > least:
+        return False
+    k = max(1, min(8, max(256, 2 * min(max(old.size), 256)) // max(old.size)))
+    write_dds(path, turned(art.resize((old.width * k, old.height * k), Image.LANCZOS)))
+    return True
+
+
+def ps2_words(xbox, ps2, media):
+    """{key: line} of the lines that name a control in the PS2's way. What is said of memory cards is not for this console,
+    and a line with a picture in it has the Xbox font's number for it"""
+    a, b = dict(media.text_bible(xbox)), dict(media.text_bible(ps2))
+    plain_text = lambda t: t.isascii() and t.isprintable() and re.search("[A-Za-z]", t) and "[" not in t
+    return {k: b[k] for k in sorted(a.keys() & b.keys()) if a[k] != b[k] and plain_text(a[k]) and plain_text(b[k]) and len(b[k]) <= 60
+            and not re.search(r"memory|card|console|playstation|xbox|dis[ck]|format|sav|load|slot|\bMB\b|\bKB\b", a[k] + " " + b[k], re.I)}
 
 
 def picture(dds):
@@ -250,29 +432,29 @@ def one_file(folder, path):
 
 INK, FACE, RIM = (16, 17, 20, 255), (242, 243, 246, 255), (92, 96, 106, 255)
 SHAPES = {"cross": (128, 176, 232, 255), "circle": (236, 92, 84, 255), "square": (232, 142, 196, 255), "triangle": (74, 200, 150, 255)}
-# The game's names are the PS2's. Its R1 is the Xbox's right trigger, which the port has on R2, and so on
+# The game's names are the PS2's, and the port has each button where the PS2 does: L1 and R1 are the Xbox's triggers
 BUTTONS = {"ex": "cross", "x": "cross", "cross": "cross", "circle": "circle", "square": "square", "trangle": "triangle",
-           "triangle": "triangle", "start": "options", "select": "select", "back": "select", "r1": "R2", "l1": "L2", "r2": "R1",
-           "l2": "L1", "r3": "R3", "l3": "L3"}
-# drawings of the whole controller, with an arrow to one part of it. Only the look tutorial shows them, and there either button of a side works
+           "triangle": "triangle", "start": "options", "select": "select", "back": "select", "r1": "R1", "l1": "L1", "r2": "R2",
+           "l2": "L2", "r3": "R3", "l3": "L3"}
+# drawings of the whole controller, with an arrow to one part of it
 TUTORIAL = {"tutorial_analog_controller": "pad", "tutorial_analog_controller_r1": "pad R1", "tutorial_analog_controller_l1": "pad L1",
-            "tutorial_analog_controller_r2": "pad R1", "tutorial_analog_controller_l2": "pad L1", "tutorial_analog_controller_r": "pad RS",
+            "tutorial_analog_controller_r2": "pad R2", "tutorial_analog_controller_l2": "pad L2", "tutorial_analog_controller_r": "pad RS",
             "tutorial_analog_controller_l": "pad LS", "pause_menu_icons_controller": "same"}  # this one is a d-pad: any console's
 # the prompt font's other buttons have no names or known keys: how each looks as 12 by 12 levels of grey
 ICONS = {k: bytes.fromhex(v) for k, v in {
-    "L2": "5252525252525252525252525252525252525252525252525252493f453f4040404855515245274456565554545c8c4c"
+    "L1": "5252525252525252525252525252525252525252525252525252493f453f4040404855515245274456565554545c8c4c"
         "50242c38349b4f38383d894c4d1b343835ab4f38383d894c4c18343835ab6a4d383d894c4f1b293837728566383b874c"
         "5237182d3131313130367f4c52513b1e1d22222222243b4f525252515050505050505052525252525252525252525252",
-    "L1": "5252525252525252525252525252525252525252525252525252524f392a313d4f52525252524f263f5c663a2d4f5252"
+    "L2": "5252525252525252525252525252525252525252525252525252524f392a313d4f52525252524f263f5c663a2d4f5252"
         "5252394ac08e879f2f39525252522bacdc9987976a2a525252522bbef4ab797e532a525252523985f4c379752d395252"
         "52524f2f7b9d784c274f52525252524f3d49353d4f525252525252525252525252525252525252525252525252525252",
     "L3": "52524c3829262829384c52525249292c404c4e492e2b49524c292c433b39483a57372b4c382637453d30382731532f38"
         "2a2c3c527c3c67752e3a4a2925254374ac4c69b543484e2825224769b96675ba5c404c2629243e66938c7884403b4029"
         "3824215665535c4d43442c384c2822214247483c372c294c524928242422232b2629495252524c3829252529384c5252",
-    "R2": "525252525252525252525252525252525252525252525252503a483f3f3f3f3e414c52524c214d50504f4f53727a4c52"
+    "R1": "525252525252525252525252525252525252525252525252503a483f3f3f3f3e414c52524c214d50504f4f53727a4c52"
         "4c1633397fb9b95b3e7b66504c163539879aa372394f754d4c163539879ed04b384b744c4c1635395f5c6e533950584f"
         "4c16313333333333384045524f1d1f21212121222a405152525150505050505051525252525252525252525252525252",
-    "R1": "5252525252525252525252525252525252525252525252525252524f372726394f52525252524f23121b3527254f5252"
+    "R2": "5252525252525252525252525252525252525252525252525252524f372726394f52525252524f23121b3527254f5252"
         "52523714212326831a3952525252281823232556372c52525252281a2323232b1c2b5252525237152323231e14395252"
         "52524f281b1e1c18294f52525252524f3b2e2d3d4f525252525252525252525252525252525252525252525252525252",
     "R3": "52524d3a292925293a4d5252524a2a2a404c514b2f2a4a524c292e3f34344739563c2a4c39262f43372c332c31532f39"
@@ -491,7 +673,7 @@ def make_button(old, kind, down=True):
     w, h = old.width * scale, old.height * scale
     seen = old.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() or (0, 0, *old.size)
     side = max(seen[2] - seen[0], seen[3] - seen[1]) * scale
-    if kind in ("L1", "R1"):  # letters need more room than the Xbox's small white and black buttons
+    if kind in ("L2", "R2"):  # letters need more room than the Xbox's small white and black buttons
         side = max(side, round(min(w, h) * 0.85))
     art = draw_button(kind, side * (2 if pad else 4))
     art = art.resize((side, side), Image.LANCZOS)
@@ -738,6 +920,7 @@ def main():
     ap.add_argument("iso")
     ap.add_argument("--buttons-only", action="store_true")
     ap.add_argument("--pictures", metavar="FOLDER", help="pictures to use where their names and art match")
+    ap.add_argument("--ps2", metavar="DISC", help="a PS2 disc image of the game, or a folder with its files: buttons, controllers and their names from it")
     ap.add_argument("--trust-names", action="store_true", help="use --pictures of the same name even when the art was redrawn and looks quite different")
     ap.add_argument("--no-upscale", action="store_true", help="only the buttons and --pictures")
     ap.add_argument("--keep-tones", action="store_true", help="--pictures already have the Xbox's darker tones")
@@ -750,12 +933,16 @@ def main():
         sys.exit(f"{a.iso} is not there")
     if a.pictures and not a.buttons_only:
         check_folder(a.pictures)
+    if a.ps2 and not Path(a.ps2).is_dir() and (not Path(a.ps2).is_file() or disc_kind(a.ps2) != "ps2"):
+        sys.exit(f"{a.ps2} is not a PS2 disc image")
     ga, media = explorer()
     pack = a.out / "replacement"
     for d in ("buttons", "pictures", "upscaled"):
         (pack / d).mkdir(parents=True, exist_ok=True)
 
-    found, fonts = read_disc(a.iso, ga, media)
+    for old in (pack / "buttons").glob("*.dds"):  # made anew each time
+        old.unlink()
+    found, fonts, places, lines = read_disc(a.iso, ga, media)
     right = len(KNOWN.keys() & found.keys())
     print(f"  check: {right} of the {len(KNOWN)} textures whose keys are known were found")
     if not right:
@@ -770,7 +957,7 @@ def main():
 
     # the same art again under other names or in other sizes, as in the fonts that prompts are written with
     samples = [(k, picture(found[key][3])) for key in found if (k := named(key)) in (*SHAPES, "options")]
-    rows, others, taken = [], [], set()
+    jobs, others = [], []
     for key, (name, w, h, dds, names) in sorted(found.items(), key=lambda e: e[1][0].lower()):
         kind, down, old = named(key), True, None
         if max(w, h) <= 128:
@@ -780,15 +967,60 @@ def main():
             if not kind or kind == alike_kind:
                 kind, down = kind or alike_kind, alike_down
         if kind:
-            old = old or picture(dds)
-            new = make_button(old, kind, down)
+            jobs.append((key, kind, down, old or picture(dds)))
+        elif key in fonts or CONTROLS.search(" ".join(names).lower()):
+            others.append(key)
+    ps2, good = None, set()
+    (a.out.parent / "words.txt").unlink(missing_ok=True)
+    if a.ps2:
+        print("  reading the PS2's disc")
+        ps2 = Ps2(a.ps2, ga, media, {p for where in places.values() for p in where if p[0].startswith("frontend/")},
+                  {plain(n) for k in others for n in found[k][4]})
+        good = ps2.trusted([(places[k], kind) for k, kind, *_ in jobs if k in fonts])
+        said = ps2_words(lines, ps2.words, media)
+        (a.out.parent / "words.txt").write_text("".join(f"{k:08x} {v}\n" for k, v in said.items()))
+        print(f"  the PS2: {ps2.files:,} model files, {len(ps2.at):,} pictures to choose from, {len(said)} names of buttons"
+              + (f", the same order in {', '.join(sorted(good))}" if good else ", no font in the same order"))
+    rows, taken, drawn = [], set(), []
+    for key, kind, down, old in jobs:
+        name, new = found[key][0], None
+        if ps2 and (have := ps2.button(kind, places[key], found[key][4], good, down)):
+            new = ps2_button(old, kind, down, *have)
+            if closeness(new, old) < 3:  # the very same picture: whatever it shows, it is not the PS2's own
+                new = None
+        if ps2 and not new:
+            drawn.append(name)
+        new = new or make_button(old, kind, down)
+        for stale in pack.rglob(f"*_{key:016x}_*.dds"):
+            stale.unlink()
+        write_dds(path("buttons", key), new)
+        rows.append((name, old, new))
+        taken.add(key)
+    if ps2:
+        print(f"    FROM THE PS2: {len(rows) - len(drawn)} of {len(rows)} button pictures" + (f"; drawn: {', '.join(sorted(set(drawn)))}" if drawn else ""))
+        # controllers in menus: pictures of that name, and any in a menu's file with quite another one in the PS2's
+        todo = []
+        for key in found.keys() - taken:
+            name, w, h, dds, names = found[key]
+            body = next((ps2.at[p] for p in sorted(places[key]) if p in ps2.at), None)
+            body = body or next((ps2.names[plain(n)] for n in sorted(names) if CONTROLS.search(n.lower()) and plain(n) in ps2.names), None)
+            files = {p[0] for p in places[key]}
+            if not body or min(w, h) < 16 or (any("font" in f for f in files) and not (key in fonts and files & good)):
+                continue
+            todo.append((key, (dds, body, 0.9 if key in others else 0.5, path("buttons", key))))
+        with ProcessPoolExecutor() as pool:
+            did = [k for (k, _), made in zip(todo, pool.map(ps2_other, [j for _, j in todo], chunksize=4)) if made]
+        for key in did:
             for stale in pack.rglob(f"*_{key:016x}_*.dds"):
-                stale.unlink()
-            write_dds(path("buttons", key), new)
-            rows.append((name, old, new))
-            taken.add(key)
-        elif key in fonts or re.search(r"ps2|xbox|button|dpad|d_pad|trigger|joystick|thumb|analog|controller", " ".join(names).lower()):
-            others.append((name, picture(dds), None))
+                if stale.parent.name != "buttons":
+                    stale.unlink()
+        taken.update(did)
+        (a.out.parent / "ps2_pictures.png").unlink(missing_ok=True)
+        if did:
+            sheet([(found[k][0], picture(found[k][3]), picture(path("buttons", k).read_bytes())) for k in sorted(did, key=lambda k: found[k][0].lower())[:160]],
+                  a.out.parent / "ps2_pictures.png")
+        print(f"    and {len(did)} other pictures of menus that the PS2 has otherwise")
+    others = [(found[k][0], picture(found[k][3]), None) for k in others if k not in taken]
     sheet(rows, a.out.parent / "buttons.png")
     sheet(others[:160], a.out.parent / "not_changed.png")
     print(f"  {len(rows)} button pictures made, {len(others)} other possible button pictures left as they are")

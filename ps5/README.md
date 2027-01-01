@@ -76,7 +76,7 @@ The result is `out/ps5/scarface.elf`. `config/game.toml` is for the release whos
 2. Send the ELF to the console's ELF loader: `$PS5_PAYLOAD_SDK/bin/prospero-deploy -h <PS5 address> -p 9021 out/ps5/scarface.elf`
 3. Logs are in `/data/scarface/logs`, saves in `/data/scarface/hdd`.
 
-Controls: cross A, circle B, square X, triangle Y, L1 white, R1 black, L2/R2 triggers, Options Start, touch pad Back.
+Controls: cross A, circle B, square X, triangle Y, L1/R1 triggers, L2 white, R2 black (as the PS2 game has them), Options Start, touch pad Back.
 
 ## Vulkan renderer
 
