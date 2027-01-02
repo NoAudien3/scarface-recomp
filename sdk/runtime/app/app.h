@@ -36,6 +36,7 @@ struct Settings {
     bool show_fps = false;                 // a small frame rate counter in the corner
     bool skip_intro = false;               // skip the publisher logos before the menu
     bool all_cheats_unlocked = false;      // make every pause-menu cheat selectable from a new game
+    float view_distance = 1;               // times the distance to which objects are drawn; above 1 fog is thinner halfway too
     bool experimental_60fps = false;       // fixed 60 fps mode: skip the guest's 30 Hz wait, see docs/experimental-fps.md
 };
 

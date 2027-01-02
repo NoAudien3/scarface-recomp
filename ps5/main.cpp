@@ -110,6 +110,14 @@ int main() {
     // 60 fps unless there is a file or folder named 30fps beside the game
     app::Get().experimental_60fps = !std::filesystem::exists(Home() / "30fps", ec);
     LOGR("frame rate: up to %d fps", app::Get().experimental_60fps ? 60 : 30);
+    // and a better picture than the console's, each part with a file or folder that turns it off or on
+    auto there = [&ec](const char* name) { return std::filesystem::exists(Home() / name, ec); };
+    app::Get().aniso = 16;
+    app::Get().antialiasing = there("noantialiasing") ? app::AntiAliasing::Off : app::AntiAliasing::Fxaa;
+    app::Get().view_distance = there("normalview") ? 1.0f : there("farview") ? 2.0f : 1.5f;
+    app::Get().render_percent = there("supersampling") ? 150 : 100;
+    LOGR("picture: view distance x%.1f, edges %s, drawn at %u%%", app::Get().view_distance,
+         app::Get().antialiasing == app::AntiAliasing::Fxaa ? "smoothed" : "as they are", app::Get().render_percent);
 #endif
     std::vector<uint8_t> xbe = LoadXbe();
     if (xbe.empty()) return Fail("no game found. Copy it to /data/scarface/game.iso");

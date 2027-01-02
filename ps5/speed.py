@@ -10,7 +10,9 @@ info.txt gets the instructions of the few places that count frames or measure th
 import re, struct, sys
 
 # from the decompilation's call graph: the rage meter's update and what it calls, and the mortar shell's
-PLACES = {"rage": (0x177100, 0x178000), "mortar": (0x1EC980, 0x1ED200)}
+PLACES = {"rage": (0x177100, 0x178000), "mortar": (0x1EC980, 0x1ED200),
+          # how far objects, and trees and other instanced models, are drawn
+          "zones": (0x56090, 0x56200), "elements": (0x58790, 0x59000), "trees": (0x53AA0, 0x54800), "trees made": (0x4BEB0, 0x4BFF0), "trees set": (0x49690, 0x49900)}
 
 
 class Image:

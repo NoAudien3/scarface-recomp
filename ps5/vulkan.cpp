@@ -2050,10 +2050,10 @@ void VulkanBackend::ReleaseOldTextures() {
     }
 }
 
-// console pixels are drawn at the output's height, or XBE_RENDER_SCALE times their own
+// console pixels are drawn at the output's height, a percentage of it, or XBE_RENDER_SCALE times their own
 void VulkanBackend::ApplySettings() {
     static const char* fixed = std::getenv("XBE_RENDER_SCALE");
-    scale_ = fixed ? std::max(float(std::atof(fixed)), 0.1f) : std::max(float(out_h_) / guest_h_, 1.0f);
+    scale_ = fixed ? std::max(float(std::atof(fixed)), 0.1f) : std::max(float(out_h_) * app::Get().render_percent / 100 / guest_h_, 1.0f);
 }
 
 void VulkanBackend::Present(const Surface& front) {
@@ -2086,7 +2086,8 @@ void VulkanBackend::Present(const Surface& front) {
             float w = float(out.w), h = float(out.h), vw = std::min(w, h * aspect), vh = vw / aspect;
             VkViewport vp{(w - vw) / 2, (h - vh) / 2, vw, vh, 0, 1};
             float uv[4] = {0, 0, 1, 1};
-            Blit(t->img, out, uv, {.gamma = gamma_, .fxaa = app::Get().antialiasing == app::AntiAliasing::Fxaa}, &vp);
+            const uint32_t taps = uint32_t(std::ceil(std::max(float(t->img.h) / vh, 1.0f) - 0.01f));  // drawn larger: averaged
+            Blit(t->img, out, uv, {.gamma = gamma_, .taps = taps, .fxaa = app::Get().antialiasing == app::AntiAliasing::Fxaa}, &vp);
         }
         EndPass();
         if (swap_) Barrier(cb_, out, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);

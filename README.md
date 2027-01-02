@@ -127,6 +127,12 @@ With a PS2 disc of the game as well, the double-click file takes the button and 
 it. Put its `.iso` in Downloads beside the Xbox one (any name with "scarface" in it), or type the DVD drive's letter when it asks.
 Without one, the port draws its own. The game itself still comes from the Xbox disc.
 
+### Picture
+
+The PS5 draws objects and levels of detail half as far again as the Xbox, through thinner fog, with 16x anisotropic filtering and
+smoothed edges. Empty folders in `/data/scarface` change that: `farview` doubles the original's distance, `normalview` keeps it,
+`supersampling` draws at 150% of the TV's resolution (heavy), `noantialiasing` leaves edges as they are.
+
 ## Controls
 
 The Xbox buttons are on the matching PlayStation ones: cross is A, circle B, square X, triangle Y. L1 and R1 are the triggers (lock on
@@ -144,6 +150,7 @@ and fire, as on the PS2), L2 is white, R2 black, Options is Start and the touch 
 | `... is not a disc image this can read` | The image is damaged or is not an Xbox disc |
 | You cannot find what was built | It is inside Ubuntu, not in a Windows folder: use the lines in step 6 |
 | The game does not start | Your release may differ. `bash ps5/check_release.sh out/title/default.xbe` tells. Also check that `game.iso` is the image you built with |
+| Crashes, missing buildings or slowness since the longer view distance | Make an empty folder `/data/scarface/normalview` for the original distance |
 | 60 fps causes trouble | Make an empty folder `/data/scarface/30fps` on the PS5 for the original speed |
 
 To try your console without the game, run `ps5/build.sh -t check` and copy `out/check/PPSA77382` to `/data/homebrew`. It tests

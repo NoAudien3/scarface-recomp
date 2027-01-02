@@ -967,6 +967,9 @@ std::string PixelHlsl(const PixelKey& k) {
     s += k.two_sided ? "    float4 v0 = front ? i.d0 : i.b0, v1 = front ? i.d1 : i.b1;\n" : "    float4 v0 = i.d0, v1 = i.d1;\n";
     s += "    if (misc.w == 0) v1 = float4(0, 0, 0, 1);\n";
     s += "    float4 fogin = float4(fogcolor.rgb, saturate(i.fogamt));\n";
+    // a host may ask for thinner fog with a power over 1, where a colour's alpha has no use: as thick as ever at its end,
+    // so that what stops there stays hidden
+    s += "    if (fogcolor.a > 1) fogin.a = 1 - pow(1 - fogin.a, fogcolor.a);\n";
     std::string body;
     if (k.programmable) {
         for (int i = 0; i < 4; i++) {

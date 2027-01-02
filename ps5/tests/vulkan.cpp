@@ -573,6 +573,19 @@ int main(int argc, char** argv) {
         c.s.rs[kRsFogStart] = F(0), c.s.rs[kRsFogEnd] = F(1);
         c.draw(8, 0, 4, nullptr);
     }, {{160, 120, 0xFF800080}});
+    app::Get().view_distance = 1.5f;
+    for (uint32_t end : {1u, 0u}) {  // the same halfway, thinner; and at its end, whole
+        Expect(end ? "thinner fog" : "fog at its end", [end](Scene& c) {
+            const Lv v[4] = {{-1, 1, 0.5f, 0xFFFF0000, 0, 0}, {1, 1, 0.5f, 0xFFFF0000, 0, 0}, {1, -1, 0.5f, 0xFFFF0000, 0, 0}, {-1, -1, 0.5f, 0xFFFF0000, 0, 0}};
+            c.Stream(v, sizeof v, sizeof(Lv));
+            c.s.vs_handle = kLvFvf;
+            c.s.rs[kRsFogEnable] = 1, c.s.rs[kRsFogTableMode] = 3, c.s.rs[kRsFogColor] = 0x000000FF;
+            c.s.rs[kRsFogStart] = F(0), c.s.rs[kRsFogEnd] = F(end ? 1 : 0.5f);
+            c.draw(8, 0, 4, nullptr);
+        }, {{160, 120, end ? 0xFFAE0051 : 0xFF0000FF}});
+    }
+    Expect("no fog with a far view", [](Scene& c) { Quad(c, 0, 0, 320, 240, 0.5f, 0xFF00FF00); }, {{160, 120, 0xFF00FF00}});
+    app::Get().view_distance = 1;
     Expect("cpu pixels", [](Scene& c) {
         // the title locks the target after the GPU drew it and writes a block
         Quad(c, 0, 0, 320, 240, 0.5f, 0xFF00FF00);

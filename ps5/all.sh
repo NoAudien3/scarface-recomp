@@ -191,6 +191,7 @@ note "one folder with everything: $APP"
 } > "$OUT/report.txt" 2>&1 || true
 for f in from_mod.png mod_looks_different.png; do rm -f "$OUT/$f"; [ "$MOD" = none ] || [ ! -f "out/hd/$f" ] || cp "out/hd/$f" "$OUT/$f"; done
 for f in buttons.png ps2_pictures.png; do rm -f "$OUT/$f"; [ "$PS2" = none ] || [ ! -f "out/hd/$f" ] || cp "out/hd/$f" "$OUT/$f"; done
+cp out/title/speed_info.txt "$OUT/view_info.txt" 2>/dev/null || true
 note "a report of what was used: $OUT/report.txt"
 
 step "6 of 6: onto the PS5"

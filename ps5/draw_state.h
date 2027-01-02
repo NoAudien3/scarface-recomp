@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "app/app.h"
 #include "core/log.h"
 #include "dxgiformat.h"
 #include "gpu/shaders.h"
@@ -223,6 +224,8 @@ void FillSurfaceConstants(const State& s, GuestExtent size, DrawConstants& c) {
     c.surf[1] = float(size.h);
     c.surf[2] = 1.0f / s.zscale;
     Color(s.rs[kRsFogColor], c.fog_color);
+    // half the fog's reach goes as far as the objects do
+    if (float further = app::Get().view_distance; further > 1) c.fog_color[3] = std::min(further * 1.1f, 3.0f);
     c.misc[0] = float(SimpleState(s, kMAlphaRef) & 0xFF);
     c.misc[1] = SimpleState(s, kMAlphaTestEnable) ? float(Cmp(SimpleState(s, kMAlphaFunc))) : kAlphaTestAlways;
     c.misc[2] = float(Cmp(s.rs[kRsShadowFunc]));
