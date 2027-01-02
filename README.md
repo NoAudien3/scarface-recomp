@@ -129,7 +129,7 @@ Without one, the port draws its own. The game itself still comes from the Xbox d
 
 ### Picture
 
-The PS5 draws objects and levels of detail half as far again as the Xbox, through thinner fog, with 16x anisotropic filtering and
+The PS5 draws objects, trees, bushes and levels of detail half as far again as the Xbox, through thinner fog, with 16x anisotropic filtering and
 smoothed edges. Empty folders in `/data/scarface` change that: `farview` doubles the original's distance, `normalview` keeps it,
 `supersampling` draws at 150% of the TV's resolution (heavy), `noantialiasing` leaves edges as they are.
 
